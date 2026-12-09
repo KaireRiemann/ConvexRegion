@@ -1,0 +1,17 @@
+<launch>
+  <env name="DISABLE_ROS1_EOL_WARNINGS" value="1"/>
+  <node pkg="tf2_ros" type="static_transform_publisher" name="convex_map_origin_tf" args="0 0 0 0 0 0 world convex_map_origin"/>
+  <arg name="scene" default="pillars"/>
+  <arg name="rviz" default="true"/>
+  <arg name="random_seed" default="42"/>
+  <arg name="target_coverage" default="0.8"/>
+  <arg name="output_prefix" default="/tmp/convex_cover"/>
+  <node pkg="convex_free_space" type="convex_cover_rog_node" name="convex_cover" output="screen">
+    <param name="map_config" value="$(find convex_free_space)/config/rog_map.yaml"/>
+    <param name="mode" value="demo"/><param name="scene" value="$(arg scene)"/>
+    <param name="random_seed" value="$(arg random_seed)"/>
+    <param name="target_coverage" value="$(arg target_coverage)"/>
+    <param name="output_prefix" value="$(arg output_prefix)"/>
+  </node>
+  <node if="$(arg rviz)" pkg="rviz" type="rviz" name="convex_cover_rviz" args="-d $(find convex_free_space)/rviz/cover.rviz"/>
+</launch>

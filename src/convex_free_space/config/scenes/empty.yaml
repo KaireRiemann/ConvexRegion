@@ -1,0 +1,14 @@
+map:
+  size: [20.0, 20.0, 5.0]
+  origin: [-10.0, -10.0, 0.0]
+  resolution: 0.2
+params:
+  cylinder_ratio: 0
+  circle_ratio: 0
+  gate_ratio: 0
+  ellip_ratio: 0
+  poly_ratio: 0
+  w1: 0.3
+  w2: 0.8
+  w3: 1.5
+  add_noise: false

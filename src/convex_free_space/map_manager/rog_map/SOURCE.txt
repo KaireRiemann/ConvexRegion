@@ -1,0 +1,1 @@
+ROG-Map source snapshot from real_planner/src/General-Planner/src/Planner/map_manager, 2026-12-09; original headers and LGPL-3.0 notices retained. Includes local real_planner map extensions. No external source path needed for build.

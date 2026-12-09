@@ -1,0 +1,126 @@
+#include <convex_free_space/ros/cover_node.hpp>
+#include <sys/resource.h>
+#include <iomanip>
+#include <sstream>
+namespace convex_free_space
+{
+    std::string CoverNode::metrics(const Grid &grid, const Result &result)
+    {
+        struct rusage usage{};
+        getrusage(RUSAGE_SELF, &usage);
+        const double voxel_volume = grid.resolution * grid.resolution * grid.resolution;
+        const double free_volume = result.free_voxels * voxel_volume;
+        const double covered_free_volume =
+            double(result.covered_volume_units) / result.volume_units_per_voxel * voxel_volume;
+        std::ostringstream s;
+        s << std::setprecision(12);
+        s << "{\"status\":\"" << result.status << "\",\"scene\":\"" << scene_ << "\",\"mode\":\""
+          << mode_ << "\",\"free_voxels\":" << result.free_voxels
+          << ",\"covered_full_voxels\":" << result.covered_voxels
+          << ",\"covered_volume_units\":" << result.covered_volume_units
+          << ",\"volume_units_per_voxel\":" << result.volume_units_per_voxel
+          << ",\"source_seq\":" << source_seq_ << ",\"source_stamp\":" << source_stamp_.toSec()
+          << ",\"input_source\":\"" << input_source_ << "\""
+          << ",\"coverage_basis\":\"free_space\""
+          << ",\"total_voxels\":" << grid.free.size()
+          << ",\"blocked_voxels\":" << grid.free.size() - result.free_voxels
+          << ",\"total_volume_m3\":" << grid.free.size() * voxel_volume
+          << ",\"free_volume_m3\":" << free_volume
+          << ",\"covered_free_volume_lower_bound_m3\":" << covered_free_volume
+          << ",\"free_space_coverage_lower_bound\":" << result.freeSpaceCoverage()
+          << ",\"coverage_subdivisions\":" << options_.coverage_subdivisions
+          << ",\"whole_voxel_union_coverage\":"
+          << (result.free_voxels ? double(result.covered_voxels) / result.free_voxels : 0)
+          << ",\"coverage_lower_bound\":" << result.freeSpaceCoverage() << ",\"center_coverage\":"
+          << (result.free_voxels ? double(result.center_covered_voxels) / result.free_voxels : 0)
+          << ",\"regions\":" << result.regions.size()
+          << ",\"planes_removed\":" << result.planes_removed << ",\"planes\":" << result.planes
+          << ",\"attempts\":" << result.attempts << ",\"rejected\":" << result.rejected
+          << ",\"geometry_owned_bytes\":" << result.map_bytes
+          << ",\"memory_ratio_uint8\":" << double(result.map_bytes) / grid.free.size()
+          << ",\"memory_ratio_float32\":" << double(result.map_bytes) / (4 * grid.free.size())
+          << ",\"boundary_seed_attempts\":" << result.boundary_seed_attempts
+          << ",\"prefer_uncovered_centers\":"
+          << (options_.prefer_uncovered_centers ? "true" : "false")
+          << ",\"grid_baseline_bytes\":" << result.grid_bytes
+          << ",\"memory_ratio\":" << result.memoryRatio()
+          << ",\"roi_float_probability_bytes\":" << 4 * grid.free.size()
+          << ",\"rog_probability_buffer_bytes\":" << rogBytes()
+          << ",\"process_peak_rss_kib\":" << usage.ru_maxrss
+          << ",\"extraction_seconds\":" << result.seconds
+          << ",\"sampling_seconds\":" << result.sampling_seconds
+          << ",\"inflation_seconds\":" << result.inflation_seconds
+          << ",\"firi_seconds\":" << result.firi_seconds
+          << ",\"safety_repair_seconds\":" << result.safety_repair_seconds
+          << ",\"plane_prune_seconds\":" << result.plane_prune_seconds
+          << ",\"coverage_scan_seconds\":" << result.coverage_update_seconds
+          << ",\"seed_strategy\":\"" << options_.seed_strategy
+          << "\",\"seed_draws\":" << result.seed_draws
+          << ",\"obstacle_rejections\":" << result.obstacle_rejections
+          << ",\"covered_rejections\":" << result.covered_rejections
+          << ",\"used_rejections\":" << result.used_rejections
+          << ",\"seed_candidates\":" << options_.seed_candidates << ",\"map_seed\":" << map_seed_
+          << ",\"grid_hash\":\"" << grid_hash_
+          << "\",\"generation_seconds\":" << generation_seconds_ << ",\"clearance\":" << clearance_
+          << ",\"grid_size\":[" << grid.size.x() << "," << grid.size.y() << "," << grid.size.z()
+          << "]"
+          << ",\"grid_origin\":[" << grid.lower.x() << "," << grid.lower.y() << ","
+          << grid.lower.z() << "]"
+          << ",\"resolution\":" << grid.resolution << ",\"random_seed\":" << options_.random_seed
+          << ",\"target_coverage\":" << options_.target_coverage
+          << ",\"max_memory_ratio\":" << options_.max_memory_ratio << "}";
+        return s.str();
+    }
+    std::string CoverNode::serializeRegions(const Result &r, const std::string &summary)
+    {
+        std::ostringstream json;
+        json << std::setprecision(17) << "{\"metrics\":" << summary << ",\"frame_id\":\"" << frame_
+             << "\",\"halfspace_convention\":\"nx*x+ny*y+nz*z+d<=0\",\"regions\":[";
+        for (size_t i = 0; i < r.regions.size(); ++i)
+        {
+            if (i)
+            {
+                json << ",";
+            }
+            const auto &region = r.regions[i];
+            json << "{\"seed\":[" << region.seed.x() << "," << region.seed.y() << ","
+                 << region.seed.z() << "],\"planes\":[";
+            for (int j = 0; j < region.planes.rows(); ++j)
+            {
+                if (j)
+                {
+                    json << ",";
+                }
+                json << "[";
+                for (int k = 0; k < 4; ++k)
+                {
+                    if (k)
+                    {
+                        json << ",";
+                    }
+                    json << region.planes(j, k);
+                }
+                json << "]";
+            }
+            json << "]}";
+        }
+        json << "]}";
+        return json.str();
+    }
+    void CoverNode::publishTiming(const ros::WallTime &callback_start, double input_age_ms)
+    {
+        std::ostringstream t;
+        t << std::setprecision(12) << "{\"seq\":" << source_seq_
+          << ",\"stamp\":" << source_stamp_.toSec() << ",\"status\":\"" << current_.status
+          << "\",\"core_ms\":" << current_.seconds * 1000
+          << ",\"processing_ms\":" << (ros::WallTime::now() - callback_start).toSec() * 1000
+          << ",\"input_age_ms\":" << input_age_ms
+          << ",\"source_to_output_ms\":" << (ros::Time::now() - source_stamp_).toSec() * 1000
+          << ",\"coverage\":" << current_.freeSpaceCoverage()
+          << ",\"memory_ratio\":" << current_.memoryRatio()
+          << ",\"regions\":" << current_.regions.size() << "}";
+        std_msgs::String timing;
+        timing.data = t.str();
+        timing_pub_.publish(timing);
+    }
+} // namespace convex_free_space

@@ -1,0 +1,31 @@
+<launch>
+  <env name="DISABLE_ROS1_EOL_WARNINGS" value="1"/>
+  <arg name="sim_config" default="$(find convex_free_space)/config/marsim_large.yaml"/>
+  <arg name="map_config" default="$(find convex_free_space)/config/rog_online_7m.yaml"/>
+  <arg name="rviz" default="true"/>
+  <arg name="target_coverage" default="0.8"/>
+  <arg name="speed" default="1.0"/>
+  <arg name="duration" default="45"/>
+  <arg name="motion" default="true"/>
+  <node pkg="perfect_drone_sim" type="perfect_drone" name="perfect_drone" output="screen" required="true">
+    <param name="config_path" value="$(arg sim_config)"/>
+  </node>
+  <node pkg="convex_free_space" type="rog_snapshot_node" name="rog_local" output="screen" required="true">
+    <param name="map_config" value="$(arg map_config)"/>
+    <remap from="cloud" to="/cloud_registered"/><remap from="odom" to="/lidar_slam/odom"/>
+  </node>
+  <node pkg="convex_free_space" type="convex_cover_node" name="convex_cover" output="screen" required="true">
+    <param name="mode" value="static"/><param name="input_source" value="rog_map"/>
+    <remap from="environment_grid" to="/rog_local/grid"/>
+    <param name="target_coverage" value="$(arg target_coverage)"/>
+    <param name="seed_strategy" value="clearance_candidates"/><param name="seed_candidates" value="16"/>
+    <param name="coverage_subdivisions" value="2"/><param name="max_regions" value="2000"/><param name="max_attempts" value="5000"/>
+    <param name="max_memory_ratio" value="0.5"/><param name="grid_bytes_per_voxel" value="4"/>
+    <param name="output_prefix" value=""/><param name="log_progress" value="false"/><param name="publish_diagnostics" value="false"/>
+  </node>
+  <node if="$(arg motion)" pkg="convex_free_space" type="marsim_motion.py" name="test_motion" output="screen">
+    <param name="path" value="$(find convex_free_space)/../../maps/flight_path.json"/>
+    <param name="speed" value="$(arg speed)"/><param name="duration" value="$(arg duration)"/>
+  </node>
+  <node if="$(arg rviz)" pkg="rviz" type="rviz" name="convex_cover_rviz" args="-d $(find convex_free_space)/rviz/online.rviz"/>
+</launch>

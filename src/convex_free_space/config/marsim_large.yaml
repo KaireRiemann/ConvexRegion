@@ -1,0 +1,23 @@
+pcd_name: large_forest_environment.pcd
+mesh_resource: package://perfect_drone_sim/meshes/yunque-M.dae
+cmd_topic: /audit/pos_cmd
+odom_topic: /lidar_slam/odom
+pose_topic: /lidar_slam/pose
+local_pc_topic: /cloud_registered
+global_pc_topic: /global_pc
+robot_frame_id: perfect_drone
+init_position:
+  x: -19.1
+  y: -18.1
+  z: 2.0
+init_yaw: 0.0
+is_360lidar: true
+polar_resolution: 0.4
+downsample_res: 0.1
+vertical_fov: 178.0
+sensing_blind: 0.1
+sensing_horizon: 24.0
+sensing_rate: 10
+print_time_consumption: false
+lidar_type: 2
+depth_image_en: false

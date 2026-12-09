@@ -1,0 +1,43 @@
+<launch>
+  <env name="DISABLE_ROS1_EOL_WARNINGS" value="1"/>
+  <arg name="scene" default="mixed"/>
+  <arg name="scene_config" default="$(find convex_free_space)/config/scenes/$(arg scene).yaml"/>
+  <arg name="rviz" default="true"/>
+  <arg name="rviz_config" default="$(find convex_free_space)/rviz/cover.rviz"/>
+  <arg name="map_seed" default="1"/>
+  <arg name="random_seed" default="42"/>
+  <arg name="seed_strategy" default="clearance_candidates"/>
+  <arg name="coverage_subdivisions" default="2"/>
+  <arg name="seed_candidates" default="16"/>
+  <arg name="max_regions" default="2000"/>
+  <arg name="max_attempts" default="5000"/>
+  <!-- Target is covered free-space volume / total free-space volume. -->
+  <arg name="target_coverage" default="0.8"/>
+  <arg name="grid_bytes_per_voxel" default="4"/>
+  <arg name="max_memory_ratio" default="0.5"/>
+  <arg name="clearance" default="0.0"/>
+  <arg name="resolution" default="0.2"/>
+  <arg name="output_prefix" default="/tmp/convex_cover"/>
+  <node pkg="tf2_ros" type="static_transform_publisher" name="convex_map_origin_tf" args="0 0 0 0 0 0 world convex_map_origin"/>
+  <node pkg="convex_free_space" type="kr_map_node" name="environment" output="screen" required="true">
+    <rosparam command="load" file="$(arg scene_config)"/>
+    <param name="map/resolution" value="$(arg resolution)"/>
+    <param name="map_seed" value="$(arg map_seed)"/><param name="scene" value="$(arg scene)"/>
+    <param name="clearance" value="$(arg clearance)"/>
+  </node>
+  <node pkg="convex_free_space" type="convex_cover_node" name="convex_cover" output="screen">
+    <param name="mode" value="static"/>
+    <remap from="environment_grid" to="/environment/grid"/>
+    <param name="random_seed" value="$(arg random_seed)"/>
+    <param name="seed_strategy" value="$(arg seed_strategy)"/>
+    <param name="coverage_subdivisions" value="$(arg coverage_subdivisions)"/>
+    <param name="seed_candidates" value="$(arg seed_candidates)"/>
+    <param name="max_regions" value="$(arg max_regions)"/>
+    <param name="max_attempts" value="$(arg max_attempts)"/>
+    <param name="target_coverage" value="$(arg target_coverage)"/>
+    <param name="grid_bytes_per_voxel" value="$(arg grid_bytes_per_voxel)"/>
+    <param name="max_memory_ratio" value="$(arg max_memory_ratio)"/>
+    <param name="output_prefix" value="$(arg output_prefix)"/>
+  </node>
+  <node if="$(arg rviz)" pkg="rviz" type="rviz" name="convex_cover_rviz" args="-d $(arg rviz_config)"/>
+</launch>

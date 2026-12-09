@@ -1,0 +1,10 @@
+build/
+devel/
+install/
+.catkin_workspace
+src/CMakeLists.txt
+*.pyc
+__pycache__/
+results/
+maps/
+docs/

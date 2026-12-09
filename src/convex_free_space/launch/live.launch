@@ -1,0 +1,13 @@
+<launch>
+  <env name="DISABLE_ROS1_EOL_WARNINGS" value="1"/>
+  <arg name="cloud" default="/cloud_registered"/>
+  <arg name="odom" default="/lidar_slam/odom"/>
+  <arg name="map_config" default="$(find convex_free_space)/config/rog_map.yaml"/>
+  <arg name="rviz" default="true"/>
+  <node pkg="convex_free_space" type="convex_cover_rog_node" name="convex_cover" output="screen">
+    <param name="mode" value="live"/><param name="map_config" value="$(arg map_config)"/>
+    <remap from="cloud" to="$(arg cloud)"/><remap from="odom" to="$(arg odom)"/>
+    <rosparam param="roi_min">[-6, -5, 0]</rosparam><rosparam param="roi_max">[6, 5, 4]</rosparam>
+  </node>
+  <node if="$(arg rviz)" pkg="rviz" type="rviz" name="convex_cover_rviz" args="-d $(find convex_free_space)/rviz/cover.rviz"/>
+</launch>

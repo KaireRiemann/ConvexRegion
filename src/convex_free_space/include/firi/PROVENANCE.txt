@@ -1,0 +1,16 @@
+# Dependency provenance
+Vendored GCOPTER from local /home/diffbot/ros1_ws/gcopter/src/GCOPTER.
+Repository HEAD: 9eb2b15df4f1a2faf242f73ea51d4f2c32bcbcc3.
+Upstream: https://github.com/ZJU-FAST-Lab/GCOPTER (MIT).
+firi.hpp identifies itself as an old FIRI implementation. Files initially copied unmodified. Local sdlp.hpp patch now exposes/reset its LP permutation RNG per extraction; all other GCOPTER headers remain unchanged. Original hashes below describe the initial copy.
+
+5449b6565f534493983f6a88557c4956686a966bdef7f575a4025a4d85f1c05c  LICENSE
+e47441312b31dff209a59798a8414cbdf310534720e984c73894cb7ea1beb6ee  firi.hpp
+a3e746364f3187930781979eed7dc5e98af102eab62000fd86a52f54cd25ffa9  geo_utils.hpp
+0dfd9db5f25e42a0ba1d09ea1dfa44131b485f1c390825a6d4c6be4937247fc8  lbfgs.hpp
+59a7312bf2e23aa58f5219ac594ed65104fa10f6717dc6f879c893275c6ddb62  quickhull.hpp
+d7b7bd66597ca1355d7bf16d902cf17da638ad0fd98870673f209a329ded0abf  sdlp.hpp
+
+Layout refactor 2026-12-09: moved the five solver/geometry headers and LICENSE
+from third_party/gcopter to include/firi; header contents unchanged in this move.
+ROG backend provenance is now map_manager/rog_map/SOURCE.txt.

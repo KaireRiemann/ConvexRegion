@@ -1,0 +1,1 @@
+Local source snapshot from real_planner/src/General-Planner/src/Planner/mars_uav_sim and Utils/quadrotor_msgs, 2026-12-09. Source headers and vendor notices retained. Original large example PCDs omitted; kr-generated 60x60x6 m PCD and binary occupancy are in perfect_drone_sim/pcd. Local CMake fixes add explicit catkin/message dependencies. Source workspace is not modified.

@@ -1,0 +1,166 @@
+Panels:
+- Class: rviz/Displays
+  Help Height: 70
+  Name: Displays
+  Property Tree Widget:
+    Expanded: null
+    Splitter Ratio: 0.5
+  Tree Height: 363
+- Class: rviz/Views
+  Expanded:
+  - /Current View1
+  Name: Views
+  Splitter Ratio: 0.5
+Preferences:
+  PromptSaveOnExit: true
+Toolbars:
+  toolButtonStyle: 2
+Visualization Manager:
+  Class: ''
+  Displays:
+  - Alpha: 0.3199999928474426
+    Cell Size: 1
+    Class: rviz/Grid
+    Color: 181; 188; 192
+    Enabled: true
+    Line Style:
+      Line Width: 0.029999999329447746
+      Value: Lines
+    Name: Grid
+    Normal Cell Count: 0
+    Offset:
+      X: 0
+      Y: 0
+      Z: 0
+    Plane: XY
+    Plane Cell Count: 60
+    Reference Frame: <Fixed Frame>
+    Value: true
+  - Class: rviz/PointCloud2
+    Name: ROG inflated occupancy
+    Enabled: true
+    Topic: /rog_local/rog_map/inf_occ
+    Queue Size: 1
+    Style: Boxes
+    Size (m): 0.19
+    Color Transformer: AxisColor
+    Axis: Z
+    Position Transformer: XYZ
+  - Class: rviz/MarkerArray
+    Enabled: true
+    Marker Topic: /convex_cover/viz/regions
+    Name: Convex Region
+    Namespaces:
+      corridors: true
+    Queue Size: 1
+    Value: true
+  - Class: rviz/MarkerArray
+    Enabled: false
+    Marker Topic: /convex_cover/viz/edges
+    Name: Optional outlines
+    Namespaces: {}
+    Queue Size: 1
+    Value: false
+  - Class: rviz/MarkerArray
+    Enabled: false
+    Marker Topic: /convex_cover/viz/seeds
+    Name: Optional seeds
+    Namespaces:
+      seeds: true
+    Queue Size: 1
+    Value: false
+  - Class: rviz/MarkerArray
+    Enabled: true
+    Marker Topic: /convex_cover/viz/diagnostics
+    Name: Last completed snapshot
+    Namespaces: {}
+    Queue Size: 1
+    Value: true
+  - Class: rviz/Marker
+    Name: ROG visualization range
+    Enabled: true
+    Marker Topic: /rog_local/roi
+  - Class: rviz/PointCloud2
+    Name: Global environment
+    Enabled: true
+    Topic: /global_pc
+    Style: Points
+    Size (Pixels): 2
+    Color Transformer: FlatColor
+    Color: 140; 150; 156
+    Alpha: 0.35
+    Position Transformer: XYZ
+  - Class: rviz/Path
+    Name: Flight path
+    Enabled: true
+    Topic: /perfect_drone/path
+    Color: 240; 100; 20
+  - Class: rviz/Marker
+    Name: Drone
+    Enabled: true
+    Marker Topic: /perfect_drone/robot
+    Queue Size: 10
+  Enabled: true
+  Global Options:
+    Background Color: 240; 241; 238
+    Default Light: true
+    Fixed Frame: world
+    Frame Rate: 30
+  Name: root
+  Tools:
+  - Class: rviz/MoveCamera
+  - Class: rviz/Interact
+    Hide Inactive Objects: true
+  - Class: rviz/Select
+  - Class: rviz/FocusCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz/Orbit
+      Distance: 21
+      Enable Stereo Rendering: &id001
+        Stereo Eye Separation: 0.05999999865889549
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
+      Field of View: 0.7853981852531433
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05000000074505806
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 0.88
+      Target Frame: perfect_drone
+      Yaw: 0.9
+    Saved:
+    - Class: rviz/Orbit
+      Distance: 90
+      Enable Stereo Rendering: *id001
+      Field of View: 0.7853981852531433
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05000000074505806
+      Invert Z Axis: false
+      Name: Global overview
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 0.88
+      Target Frame: world
+      Yaw: 0.9
+Window Geometry:
+  X: 0
+  Y: 0
+  Width: 1400
+  Height: 900
+  Hide Left Dock: false
+  Hide Right Dock: false
+  Displays:
+    collapsed: false
+  Views:
+    collapsed: false

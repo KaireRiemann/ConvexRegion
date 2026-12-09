@@ -1,0 +1,55 @@
+rog_map:
+  resolution: 0.2
+  inflation_resolution: 0.2
+  inflation_step: 1
+  tracking_inflation_step: -1
+  unk_inflation_en: false
+  unk_inflation_step: 0
+  map_size:
+  - 30
+  - 30
+  - 10
+  fix_map_origin:
+  - 0
+  - 0
+  - 2
+  frontier_extraction_en: false
+  virtual_ceil_height: 6.0
+  virtual_ground_height: 0.0
+  load_pcd_en: false
+  corridor_obstacle_backend: dense
+  map_sliding:
+    enable: true
+    threshold: 0.3
+  esdf:
+    enable: false
+  ros_callback:
+    enable: false
+  visualization:
+    enable: true
+    range:
+    - 8
+    - 8
+    - 4
+    time_rate: 2
+    frame_id: world
+    pub_unknown_map_en: false
+  intensity_thresh: -10
+  point_filt_num: 1
+  raycasting:
+    enable: true
+    batch_update_size: 1
+    local_update_box:
+    - 28
+    - 28
+    - 8
+    ray_range:
+    - 0.1
+    - 24
+    p_min: 0.12
+    p_miss: 0.3
+    p_free: 0.49
+    p_occ: 0.7
+    p_hit: 0.9
+    p_max: 0.98
+    unk_thresh: 1.0

@@ -1,0 +1,12 @@
+<launch>
+  <arg name="output_prefix" default="$(find perfect_drone_sim)/pcd/large_forest"/>
+  <arg name="map_seed" default="7"/>
+  <node pkg="convex_free_space" type="kr_map_node" name="environment" output="screen" required="true">
+    <rosparam command="load" file="$(find convex_free_space)/config/scenes/large_forest.yaml"/>
+    <param name="scene" value="large_forest"/>
+    <param name="map_seed" value="$(arg map_seed)"/>
+    <param name="ground_plane" value="true"/>
+    <param name="exit_after_generate" value="true"/>
+    <param name="output_prefix" value="$(arg output_prefix)"/>
+  </node>
+</launch>
