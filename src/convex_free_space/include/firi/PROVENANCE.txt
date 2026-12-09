@@ -2,7 +2,7 @@
 Vendored GCOPTER from local /home/diffbot/ros1_ws/gcopter/src/GCOPTER.
 Repository HEAD: 9eb2b15df4f1a2faf242f73ea51d4f2c32bcbcc3.
 Upstream: https://github.com/ZJU-FAST-Lab/GCOPTER (MIT).
-firi.hpp identifies itself as an old FIRI implementation. Files initially copied unmodified. Local sdlp.hpp patch now exposes/reset its LP permutation RNG per extraction; all other GCOPTER headers remain unchanged. Original hashes below describe the initial copy.
+firi.hpp identifies itself as an old FIRI implementation. Files initially copied unmodified. Local sdlp.hpp patch now exposes/reset its LP permutation RNG per extraction; firi.hpp also has optional hierarchical timing instrumentation (2026-12-09), without changing solver arithmetic or stopping conditions. Other GCOPTER headers remain unchanged. Original hashes below describe the initial copy.
 
 5449b6565f534493983f6a88557c4956686a966bdef7f575a4025a4d85f1c05c  LICENSE
 e47441312b31dff209a59798a8414cbdf310534720e984c73894cb7ea1beb6ee  firi.hpp

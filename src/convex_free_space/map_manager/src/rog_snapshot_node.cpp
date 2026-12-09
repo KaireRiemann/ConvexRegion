@@ -102,7 +102,9 @@ class ROGSnapshotNode
         }
         auto &msg = snapshot.grid;
         msg.header = header;
-        msg.header.seq = ++revision_;
+        // roscpp assigns outgoing Header.seq starting at zero. Keep diagnostics
+        // on that same sequence, rather than the previous one-based counter.
+        msg.header.seq = revision_++;
         msg.resolution = res;
         msg.origin.x = first.x() - res / 2;
         msg.origin.y = first.y() - res / 2;
@@ -151,7 +153,7 @@ class ROGSnapshotNode
     {
         const auto &msg = snapshot.grid;
         std::ostringstream s;
-        s << std::setprecision(12) << "{\"seq\":" << revision_
+        s << std::setprecision(17) << "{\"seq\":" << msg.header.seq
           << ",\"stamp\":" << msg.header.stamp.toSec() << ",\"points\":" << point_count
           << ",\"free\":" << snapshot.free << ",\"occupied_inflated\":" << snapshot.occupied
           << ",\"unknown_or_blocked\":" << snapshot.unknown << ",\"map_update_ms\":" << update_ms

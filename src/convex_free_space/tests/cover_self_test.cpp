@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <firi/sdlp.hpp>
+#include <limits>
 using namespace convex_free_space;
 void check(bool value, const char *msg)
 {
@@ -65,10 +67,122 @@ void certify(const Grid &g, const Result &r, const Options &o)
           "Subvoxel union counted incorrectly");
     check(r.regions.empty() || r.memoryRatio() <= o.max_memory_ratio, "Budget exceeded");
 }
+void checkReuse()
+{
+    Grid original;
+    original.size = {16, 14, 8};
+    original.lower = {-1.6, -1.4, 0};
+    original.free.assign(16 * 14 * 8, 1);
+    for (size_t i = 0; i < original.free.size(); ++i)
+    {
+        const auto p = original.center(i);
+        original.free[i] = !(std::abs(p.x()) < .21 && std::abs(p.y()) < .21);
+    }
+    Grid open = original;
+    std::fill(open.free.begin(), open.free.end(), 1);
+    const auto open_cold = extract(open, Options{});
+    const auto open_reuse = extractIncremental(open, Options{}, open_cold.regions);
+    certify(open, open_reuse, Options{});
+    check(open_reuse.coverage() == 1 && open_reuse.attempts == 0 && open_reuse.reused_regions == 1,
+          "Unchanged open snapshot needlessly regenerated geometry");
+    Grid inserted = open;
+    for (size_t i = 0; i < inserted.free.size(); ++i)
+    {
+        if ((inserted.center(i) - open_cold.regions.front().seed).norm() > 1)
+        {
+            inserted.free[i] = 0;
+            break;
+        }
+    }
+    const auto shrunk = extractIncremental(inserted, Options{}, open_cold.regions);
+    certify(inserted, shrunk, Options{});
+    check(shrunk.reuse_repair_planes > 0, "New non-seed blocker did not trigger safe clipping");
+    for (int subdivisions : {1, 2, 4})
+    {
+        Options options;
+        options.coverage_subdivisions = subdivisions;
+        options.seed_strategy = "clearance_candidates";
+        auto cold = extract(original, options);
+        auto same = extractIncremental(original, options, cold.regions);
+        certify(original, same, options);
+        check(same.status == "target_reached" && same.reused_regions > 0,
+              "Unchanged snapshot did not reuse certified geometry");
+        std::vector<Region> bad{cold.regions.front()};
+        bad.front().planes(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        auto repaired = extractIncremental(original, options, bad);
+        certify(original, repaired, options);
+        check(repaired.reuse_invalid > 0, "Nonfinite reuse proposal was trusted");
+        // Shift by several voxels to simulate missed snapshots; newly entered cells
+        // have new occupancy. Unknown is encoded as blocked just like occupied.
+        Grid shifted = original;
+        shifted.lower.x() += .6;
+        for (size_t i = 0; i < shifted.free.size(); ++i)
+        {
+            const auto p = shifted.center(i);
+            shifted.free[i] =
+                !(std::abs(p.x()) < .21 && std::abs(p.y()) < .21) && !(p.x() > 1.6 && p.y() > 0);
+        }
+        auto moved = extractIncremental(shifted, options, same.regions);
+        certify(shifted, moved, options);
+        auto moved_cold = extract(shifted, options);
+        check(moved.status == "target_reached" || moved.coverage() >= moved_cold.coverage(),
+              "Fallback reduced coverage below cold baseline");
+        for (const auto &region : moved.regions)
+        {
+            // Independently maximize each axis, verifying clipping even between voxels.
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                for (int sign : {-1, 1})
+                {
+                    Vec3 c = Vec3::Zero(), optimum;
+                    c[axis] = -sign;
+                    double value = sdlp::linprog<3>(c, region.planes.leftCols<3>(),
+                                                    -region.planes.col(3), optimum);
+                    const double bound = sign == 1 ? shifted.upper()[axis] : -shifted.lower[axis];
+                    check(std::isfinite(value) && -value <= bound + 1e-8,
+                          "Reused polytope escaped current ROI");
+                }
+            }
+        }
+        Grid changed = original;
+        const Vec3 old_seed = cold.regions.front().seed;
+        for (size_t i = 0; i < changed.free.size(); ++i)
+        {
+            if ((changed.center(i) - old_seed).norm() < .01)
+            {
+                changed.free[i] = 0;
+            }
+        }
+        auto blocked_seed = extractIncremental(changed, options, {cold.regions.front()});
+        certify(changed, blocked_seed, options);
+        check(blocked_seed.reuse_invalid > 0, "New blocker inside old region was not rejected");
+        Grid all_blocked = original;
+        std::fill(all_blocked.free.begin(), all_blocked.free.end(), 0);
+        auto none = extractIncremental(all_blocked, options, cold.regions);
+        certify(all_blocked, none, options);
+        check(none.status == "no_free_space" && none.regions.empty(), "Stale free coverage reused");
+        // Tiny budget forces both passes to stop; reuse must not relax either constraint.
+        options.max_memory_ratio = .025;
+        auto limited = extractIncremental(original, options, cold.regions);
+        auto limited_cold = extract(original, options);
+        certify(original, limited, options);
+        check(limited.coverage() >= limited_cold.coverage() && limited.cold_fallbacks == 1,
+              "Budget fallback did not retain better certified result");
+        check(limited.seconds >= limited.fallback_seconds && limited.firi_seconds +
+                                                                     limited.safety_repair_seconds +
+                                                                     limited.plane_prune_seconds <=
+                                                                 limited.inflation_seconds + 1e-8,
+              "Hierarchical timer/fallback accounting inconsistent");
+    }
+    std::cout << "REUSE PASS: unchanged, shifted ROI, unknown insertion, nonfinite proposal, "
+                 "no-free, coverage/ROI independent audits and budget fallback\n";
+}
+
 int main()
 {
     try
     {
+        checkReuse();
         Grid g;
         g.size = {30, 30, 12};
         g.resolution = .2;

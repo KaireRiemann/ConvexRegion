@@ -1,4 +1,5 @@
 #include <convex_free_space/ros/cover_node.hpp>
+#include <convex_free_space/detail/timing.hpp>
 #include <pcl_conversions/pcl_conversions.h>
 #include <fstream>
 #include <iomanip>
@@ -21,6 +22,7 @@ namespace convex_free_space
     }
     void CoverNode::readParameters()
     {
+        pnh_.param("reuse_regions", reuse_regions_, false);
         pnh_.param("publish_diagnostics", publish_diagnostics_, true);
         pnh_.param("log_progress", log_progress_, true);
         pnh_.param<std::string>("input_source", input_source_, "kr_param_map");
@@ -93,11 +95,25 @@ namespace convex_free_space
         const double input_age_ms = (ros::Time::now() - message->header.stamp).toSec() * 1000;
         try
         {
+            // Only retain proposals in the same coordinate system and a forward stream.
+            // All geometry is still re-certified against the current full snapshot.
+            if (reuse_regions_ && input_source_ == "rog_map" && valid_cover_ &&
+                current_.status == "target_reached" && frame_ == message->header.frame_id &&
+                source_stamp_ < message->header.stamp && source_seq_ < message->header.seq &&
+                static_grid_.resolution == message->resolution)
+            {
+                reusable_regions_ = std::move(current_.regions);
+            }
+            else
+            {
+                reusable_regions_.clear();
+            }
             source_seq_ = message->header.seq;
             source_stamp_ = message->header.stamp;
             // Keep only the last completed visual snapshot while computing; map data is
             // invalidated.
             clearPublished(input_source_ == "rog_map");
+            const auto input_start = detail::Clock::now();
             Grid next;
             next.lower = Vec3(message->origin.x, message->origin.y, message->origin.z);
             next.resolution = message->resolution;
@@ -128,11 +144,13 @@ namespace convex_free_space
             std::ostringstream hex;
             hex << std::hex << hash;
             grid_hash_ = hex.str();
+            input_conversion_seconds_ = detail::elapsed(input_start);
             exit_code_ = run() ? 0 : 2;
             publishTiming(callback_start, input_age_ms);
         }
         catch (const std::exception &e)
         {
+            reusable_regions_.clear();
             ROS_ERROR_STREAM(e.what());
             exit_code_ = 1;
         }
@@ -279,7 +297,9 @@ namespace convex_free_space
     }
     bool CoverNode::run()
     {
+        const auto copy_start = detail::Clock::now();
         const Grid g = snapshot();
+        snapshot_copy_seconds_ = detail::elapsed(copy_start);
         std::ofstream trace;
         if (!output_.empty())
         {
@@ -291,41 +311,41 @@ namespace convex_free_space
             trace << "attempt,voxel,x,y,z,decision,gain_subvoxels,regions,planes,geometry_bytes,"
                      "coverage,elapsed_seconds,boundary_phase,free_space_coverage_lower_bound\n";
         }
-        Result r = extract(
-            g, options_,
-            [this](const Result &p)
-            {
-                if (log_progress_ && (p.regions.size() == 1 || p.regions.size() % 10 == 0))
-                {
-                    ROS_INFO("Regions=%zu free_space_coverage_lower=%.2f%%", p.regions.size(),
-                             100 * p.freeSpaceCoverage());
-                }
-            },
-            [&](const SeedEvent &e)
-            {
-                if (trace.is_open())
-                {
-                    trace << std::setprecision(17) << e.attempt << "," << e.voxel << ","
-                          << e.seed.x() << "," << e.seed.y() << "," << e.seed.z() << ","
-                          << e.decision << "," << e.gain << "," << e.regions << "," << e.planes
-                          << "," << e.geometry_bytes << "," << e.coverage << ","
-                          << e.elapsed_seconds << "," << e.boundary_phase << "," << e.coverage
-                          << "\n";
-                }
-            });
-        // Exhaustive final certificate, including unknown cubes. No random collision test.
-        for (const auto &region : r.regions)
-        {
-            for (size_t i = 0; i < g.free.size(); ++i)
-            {
-                if (!g.free[i] && !separatesVoxel(region.planes, g.center(i), 0.5 * g.resolution))
-                {
-                    throw std::runtime_error("Voxel safety certificate failed");
-                }
-            }
-        }
+        Result r = (reuse_regions_ && input_source_ == "rog_map")
+                       ? extractIncremental(g, options_, reusable_regions_)
+                       : extract(
+                             g, options_,
+                             [this](const Result &p)
+                             {
+                                 if (log_progress_ &&
+                                     (p.regions.size() == 1 || p.regions.size() % 10 == 0))
+                                 {
+                                     ROS_INFO("Regions=%zu free_space_coverage_lower=%.2f%%",
+                                              p.regions.size(), 100 * p.freeSpaceCoverage());
+                                 }
+                             },
+                             [&](const SeedEvent &e)
+                             {
+                                 if (trace.is_open())
+                                 {
+                                     trace << std::setprecision(17) << e.attempt << "," << e.voxel
+                                           << "," << e.seed.x() << "," << e.seed.y() << ","
+                                           << e.seed.z() << "," << e.decision << "," << e.gain
+                                           << "," << e.regions << "," << e.planes << ","
+                                           << e.geometry_bytes << "," << e.coverage << ","
+                                           << e.elapsed_seconds << "," << e.boundary_phase << ","
+                                           << e.coverage << "\n";
+                                 }
+                             });
+        reusable_regions_.clear();
+        const auto audit_start = detail::Clock::now();
+        certifySafety(g, r); // Exhaustive, including every unknown cube, after fallback selection.
+        final_audit_seconds_ = detail::elapsed(audit_start);
+        const auto serialization_start = detail::Clock::now();
         const std::string summary = metrics(g, r);
         const std::string map_json = serializeRegions(r, summary);
+        serialization_seconds_ = detail::elapsed(serialization_start);
+        const auto file_start = detail::Clock::now();
         if (!output_.empty())
         {
             std::ofstream metrics_file(output_ + "_metrics.json"), map_file(output_ + "_map.json");
@@ -340,12 +360,17 @@ namespace convex_free_space
                 throw std::runtime_error("Cannot write output JSON");
             }
         }
+        output_file_seconds_ = detail::elapsed(file_start);
+        const auto publish_start = detail::Clock::now();
         std_msgs::String msg;
         msg.data = summary;
         metric_pub_.publish(msg);
         msg.data = map_json;
         map_pub_.publish(msg);
+        publish_seconds_ = detail::elapsed(publish_start);
+        const auto visualization_start = detail::Clock::now();
         visualize(g, r);
+        visualization_seconds_ = detail::elapsed(visualization_start);
         valid_cover_ = true;
         if (log_progress_)
         {

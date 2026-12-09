@@ -28,6 +28,7 @@
 #define FIRI_HPP
 
 #include "lbfgs.hpp"
+#include <chrono>
 #include "sdlp.hpp"
 
 #include <Eigen/Eigen>
@@ -41,6 +42,18 @@
 
 namespace firi
 {
+
+    struct Profile
+    {
+        double transform_seconds{0}, halfspace_seconds{0}, mvie_seconds{0};
+        double mvie_lp_seconds{0}, mvie_lbfgs_seconds{0};
+        size_t mvie_calls{0};
+    };
+    using ProfileClock = std::chrono::steady_clock;
+    inline double profileElapsed(ProfileClock::time_point start)
+    {
+        return std::chrono::duration<double>(ProfileClock::now() - start).count();
+    }
 
     inline void chol3d(const Eigen::Matrix3d &A,
                        Eigen::Matrix3d &L)
@@ -163,7 +176,8 @@ namespace firi
     inline bool maxVolInsEllipsoid(const Eigen::MatrixX4d &hPoly,
                                    Eigen::Matrix3d &R,
                                    Eigen::Vector3d &p,
-                                   Eigen::Vector3d &r)
+                                   Eigen::Vector3d &r,
+                                   Profile *profile = nullptr)
     {
         // Find the deepest interior point
         const int M = hPoly.rows();
@@ -176,7 +190,9 @@ namespace firi
         blp = -hPoly.rightCols<1>().array() / hNorm;
         clp.setZero();
         clp(3) = -1.0;
+        const auto lp_start = ProfileClock::now();
         const double maxdepth = -sdlp::linprog<4>(clp, Alp, blp, xlp);
+        if (profile) profile->mvie_lp_seconds += profileElapsed(lp_start);
         if (!(maxdepth > 0.0) || std::isinf(maxdepth))
         {
             return false;
@@ -218,6 +234,7 @@ namespace firi
         *pSmoothEps = 1.0e-2;
         *pPenaltyWt = 1.0e+3;
 
+        const auto lbfgs_start = ProfileClock::now();
         int ret = lbfgs::lbfgs_optimize(x,
                                         minCost,
                                         &costMVIE,
@@ -225,6 +242,7 @@ namespace firi
                                         nullptr,
                                         optData,
                                         paramsMVIE);
+        if (profile) profile->mvie_lbfgs_seconds += profileElapsed(lbfgs_start);
 
         if (ret < 0)
         {
@@ -270,7 +288,8 @@ namespace firi
                      const Eigen::Vector3d &b,
                      Eigen::MatrixX4d &hPoly,
                      const int iterations = 4,
-                     const double epsilon = 1.0e-6)
+                     const double epsilon = 1.0e-6,
+                     Profile *profile = nullptr)
     {
         const Eigen::Vector4d ah(a(0), a(1), a(2), 1.0);
         const Eigen::Vector4d bh(b(0), b(1), b(2), 1.0);
@@ -292,6 +311,7 @@ namespace firi
 
         for (int loop = 0; loop < iterations; ++loop)
         {
+            const auto transform_start = ProfileClock::now();
             const Eigen::Matrix3d forward = r.cwiseInverse().asDiagonal() * R.transpose();
             const Eigen::Matrix3d backward = R * r.asDiagonal();
             const Eigen::MatrixX3d forwardB = bd.leftCols<3>() * backward;
@@ -304,6 +324,8 @@ namespace firi
             Eigen::MatrixX4d tangents(N, 4);
             Eigen::VectorXd distRs(N);
 
+            if (profile) profile->transform_seconds += profileElapsed(transform_start);
+            const auto halfspace_start = ProfileClock::now();
             for (int i = 0; i < N; i++)
             {
                 distRs(i) = forwardPC.col(i).norm();
@@ -404,12 +426,19 @@ namespace firi
                 hPoly(i, 3) = forwardH(i, 3) - hPoly.block<1, 3>(i, 0).dot(p);
             }
 
+            if (profile) profile->halfspace_seconds += profileElapsed(halfspace_start);
             if (loop == iterations - 1)
             {
                 break;
             }
 
-            maxVolInsEllipsoid(hPoly, R, p, r);
+            const auto mvie_start = ProfileClock::now();
+            maxVolInsEllipsoid(hPoly, R, p, r, profile);
+            if (profile)
+            {
+                profile->mvie_seconds += profileElapsed(mvie_start);
+                ++profile->mvie_calls;
+            }
         }
 
         return true;

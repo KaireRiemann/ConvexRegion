@@ -74,6 +74,28 @@ namespace convex_free_space
         double firi_seconds{0};
         double safety_repair_seconds{0};
         double plane_prune_seconds{0};
+        // Leaf core timers are disjoint. inflation/firi/prune and their sub-timers
+        // are hierarchical aggregates, not additional costs to sum together.
+        double initialization_seconds{0};
+        double seed_maintenance_seconds{0};
+        double coverage_commit_seconds{0};
+        double center_count_seconds{0};
+        double reuse_clip_seconds{0};
+        double reuse_ranking_seconds{0};
+        double reuse_validation_seconds{0};
+        double firi_transform_seconds{0};
+        double firi_halfspace_seconds{0};
+        double firi_mvie_seconds{0};
+        double mvie_lp_seconds{0};
+        double mvie_lbfgs_seconds{0};
+        double prune_witness_seconds{0};
+        double prune_lp_seconds{0};
+        size_t firi_calls{0}, mvie_calls{0}, prune_lp_calls{0};
+        size_t reuse_considered{0}, reused_regions{0}, reuse_invalid{0};
+        size_t reuse_no_gain{0}, reuse_budget_skipped{0}, reuse_low_gain{0};
+        size_t reuse_repair_planes{0};
+        size_t cold_fallbacks{0};
+        double fallback_seconds{0}; // included in seconds and accumulated leaf timers
         std::string status;
         // Certified union volume inside free cells / all free-cell volume.
         // free_voxels is the initial snapshot count, never the remaining seed pool.
@@ -113,5 +135,14 @@ namespace convex_free_space
 
     Result extract(const Grid &grid, const Options &options,
                    const std::function<void(const Result &)> &progress = {},
-                   const std::function<void(const SeedEvent &)> &trace = {});
+                   const std::function<void(const SeedEvent &)> &trace = {},
+                   const std::vector<Region> &previous_regions = {});
+
+    // Stateless cold baseline remains extract(...). Reuse re-certifies all current
+    // blockers and rebuilds coverage. If reuse cannot reach target, try cold once
+    // and retain the better certified result; all attempted work is timed.
+    Result extractIncremental(const Grid &grid, const Options &options,
+                              const std::vector<Region> &previous_regions,
+                              bool cold_fallback = true);
+    void certifySafety(const Grid &grid, const Result &result);
 } // namespace convex_free_space

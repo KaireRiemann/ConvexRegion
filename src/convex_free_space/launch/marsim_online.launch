@@ -6,6 +6,7 @@
   <arg name="target_coverage" default="0.8"/>
   <arg name="speed" default="1.0"/>
   <arg name="duration" default="45"/>
+  <arg name="reuse_regions" default="false"/>
   <arg name="motion" default="true"/>
   <node pkg="perfect_drone_sim" type="perfect_drone" name="perfect_drone" output="screen" required="true">
     <param name="config_path" value="$(arg sim_config)"/>
@@ -15,6 +16,7 @@
     <remap from="cloud" to="/cloud_registered"/><remap from="odom" to="/lidar_slam/odom"/>
   </node>
   <node pkg="convex_free_space" type="convex_cover_node" name="convex_cover" output="screen" required="true">
+    <param name="reuse_regions" value="$(arg reuse_regions)"/>
     <param name="mode" value="static"/><param name="input_source" value="rog_map"/>
     <remap from="environment_grid" to="/rog_local/grid"/>
     <param name="target_coverage" value="$(arg target_coverage)"/>

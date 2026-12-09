@@ -30,6 +30,14 @@ roslaunch convex_free_space marsim_online.launch target_coverage:=0.8 speed:=1.0
 
 The preparation step uses the bundled map and requires NumPy, SciPy, and PyYAML. MARSIM requires an OpenGL-capable display. Both launch files start RViz; add `rviz:=false` to disable it. `target_coverage` specifies the desired coverage of known free space.
 
+Fixed-input performance comparisons and cross-frame region reuse are described in
+[the replay guide](src/convex_free_space/REPLAY.md); measured results and limitations
+are in [the benchmark report](src/convex_free_space/REPLAY_RESULTS.md).
+Reuse is opt-in (`reuse_regions:=true`) because cold fallback increases tail latency.
+Record snapshots with
+`benchmark_marsim.py --record-snapshots --cold`, then run `benchmark_replay.py`
+against that bag to compare identical inputs and independently audit coverage.
+
 ## Acknowledgements
 
 - [FIRI / GCOPTER](https://github.com/ZJU-FAST-Lab/GCOPTER) for the convex region inflation implementation and geometry utilities.

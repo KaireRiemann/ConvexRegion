@@ -1,4 +1,5 @@
 #include <convex_free_space/ros/cover_node.hpp>
+#include <convex_free_space/profile.hpp>
 #include <sys/resource.h>
 #include <iomanip>
 #include <sstream>
@@ -13,7 +14,7 @@ namespace convex_free_space
         const double covered_free_volume =
             double(result.covered_volume_units) / result.volume_units_per_voxel * voxel_volume;
         std::ostringstream s;
-        s << std::setprecision(12);
+        s << std::setprecision(17);
         s << "{\"status\":\"" << result.status << "\",\"scene\":\"" << scene_ << "\",\"mode\":\""
           << mode_ << "\",\"free_voxels\":" << result.free_voxels
           << ",\"covered_full_voxels\":" << result.covered_voxels
@@ -46,16 +47,8 @@ namespace convex_free_space
           << ",\"memory_ratio\":" << result.memoryRatio()
           << ",\"roi_float_probability_bytes\":" << 4 * grid.free.size()
           << ",\"rog_probability_buffer_bytes\":" << rogBytes()
-          << ",\"process_peak_rss_kib\":" << usage.ru_maxrss
-          << ",\"extraction_seconds\":" << result.seconds
-          << ",\"sampling_seconds\":" << result.sampling_seconds
-          << ",\"inflation_seconds\":" << result.inflation_seconds
-          << ",\"firi_seconds\":" << result.firi_seconds
-          << ",\"safety_repair_seconds\":" << result.safety_repair_seconds
-          << ",\"plane_prune_seconds\":" << result.plane_prune_seconds
-          << ",\"coverage_scan_seconds\":" << result.coverage_update_seconds
-          << ",\"seed_strategy\":\"" << options_.seed_strategy
-          << "\",\"seed_draws\":" << result.seed_draws
+          << ",\"process_peak_rss_kib\":" << usage.ru_maxrss << ",\"seed_strategy\":\""
+          << options_.seed_strategy << "\",\"seed_draws\":" << result.seed_draws
           << ",\"obstacle_rejections\":" << result.obstacle_rejections
           << ",\"covered_rejections\":" << result.covered_rejections
           << ",\"used_rejections\":" << result.used_rejections
@@ -68,7 +61,9 @@ namespace convex_free_space
           << grid.lower.z() << "]"
           << ",\"resolution\":" << grid.resolution << ",\"random_seed\":" << options_.random_seed
           << ",\"target_coverage\":" << options_.target_coverage
-          << ",\"max_memory_ratio\":" << options_.max_memory_ratio << "}";
+          << ",\"max_memory_ratio\":" << options_.max_memory_ratio;
+        writeProfileJson(s, result);
+        s << ",\"reuse_regions_enabled\":" << (reuse_regions_ ? "true" : "false") << "}";
         return s.str();
     }
     std::string CoverNode::serializeRegions(const Result &r, const std::string &summary)
@@ -110,7 +105,7 @@ namespace convex_free_space
     void CoverNode::publishTiming(const ros::WallTime &callback_start, double input_age_ms)
     {
         std::ostringstream t;
-        t << std::setprecision(12) << "{\"seq\":" << source_seq_
+        t << std::setprecision(17) << "{\"seq\":" << source_seq_
           << ",\"stamp\":" << source_stamp_.toSec() << ",\"status\":\"" << current_.status
           << "\",\"core_ms\":" << current_.seconds * 1000
           << ",\"processing_ms\":" << (ros::WallTime::now() - callback_start).toSec() * 1000
@@ -118,7 +113,14 @@ namespace convex_free_space
           << ",\"source_to_output_ms\":" << (ros::Time::now() - source_stamp_).toSec() * 1000
           << ",\"coverage\":" << current_.freeSpaceCoverage()
           << ",\"memory_ratio\":" << current_.memoryRatio()
-          << ",\"regions\":" << current_.regions.size() << "}";
+          << ",\"regions\":" << current_.regions.size()
+          << ",\"input_conversion_ms\":" << input_conversion_seconds_ * 1000
+          << ",\"snapshot_copy_ms\":" << snapshot_copy_seconds_ * 1000
+          << ",\"final_audit_ms\":" << final_audit_seconds_ * 1000
+          << ",\"serialization_ms\":" << serialization_seconds_ * 1000
+          << ",\"output_file_ms\":" << output_file_seconds_ * 1000
+          << ",\"visualization_ms\":" << visualization_seconds_ * 1000
+          << ",\"publish_ms\":" << publish_seconds_ * 1000 << "}";
         std_msgs::String timing;
         timing.data = t.str();
         timing_pub_.publish(timing);

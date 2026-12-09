@@ -61,6 +61,11 @@ namespace convex_free_space
         std::string mode_, scene_, output_, frame_;
         Options options_;
         Result current_;
+        std::vector<Region> reusable_regions_;
+        bool reuse_regions_{false};
+        double input_conversion_seconds_{0}, snapshot_copy_seconds_{0}, final_audit_seconds_{0};
+        double serialization_seconds_{0}, visualization_seconds_{0}, publish_seconds_{0};
+        double output_file_seconds_{0};
         Vec3 lower_{-6, -5, 0}, upper_{6, 5, 4};
     };
 } // namespace convex_free_space

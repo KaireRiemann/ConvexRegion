@@ -7,7 +7,7 @@ add_compile_options(-Wall -Wextra)
 
 find_package(catkin REQUIRED COMPONENTS
     roscpp sensor_msgs nav_msgs std_msgs std_srvs visualization_msgs
-    pcl_ros pcl_conversions geometry_msgs message_generation message_filters tf2_ros
+    pcl_ros pcl_conversions geometry_msgs message_generation message_filters tf2_ros rosbag
 )
 find_package(Eigen3 REQUIRED)
 find_package(PCL REQUIRED COMPONENTS common io)
@@ -30,6 +30,7 @@ target_include_directories(convex_firi INTERFACE include ${EIGEN3_INCLUDE_DIRS})
 add_library(convex_cover
     src/core/cover.cpp
     src/core/geometry.cpp
+    src/core/profile.cpp
     src/core/seed_sampler.cpp
     src/core/region_inflation.cpp
     src/core/coverage_tracker.cpp
@@ -68,6 +69,11 @@ if(BUILD_ROG_ADAPTER)
     install(TARGETS convex_cover_rog_node RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
 endif()
 
+add_executable(cover_replay src/nodes/cover_replay.cpp)
+target_include_directories(cover_replay PRIVATE ${catkin_INCLUDE_DIRS})
+target_link_libraries(cover_replay PRIVATE convex_cover ${catkin_LIBRARIES})
+add_dependencies(cover_replay ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
+
 add_executable(cover_self_test tests/cover_self_test.cpp)
 target_link_libraries(cover_self_test PRIVATE convex_cover)
 add_executable(cover_fingerprint tests/cover_fingerprint.cpp)
@@ -82,7 +88,7 @@ if(CATKIN_ENABLE_TESTING)
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_fingerprint.cmake)
 endif()
 
-install(TARGETS convex_cover kr_map_node convex_cover_node
+install(TARGETS convex_cover kr_map_node convex_cover_node cover_replay
         ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
         LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
         RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
