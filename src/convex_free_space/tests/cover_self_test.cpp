@@ -1,4 +1,5 @@
 #include <convex_free_space/detail/window.hpp>
+#include <convex_free_space/detail/halfspace_geometry.hpp>
 #include <convex_free_space/detail/region_shortcut.hpp>
 #include <convex_free_space/cover.hpp>
 #include <iostream>
@@ -350,6 +351,63 @@ void checkWindow()
     std::cout << "WINDOW PASS" << std::endl;
 }
 
+void checkHalfspaces()
+{
+    // Fixed seeds, holes within columns, ties, translations and MVIE continuations.
+    Grid g;
+    Options o;
+    o.max_regions=18;
+    o.max_attempts=45;
+    o.target_coverage=.9;
+    o.max_memory_ratio=8;
+    o.seed_candidates=4;
+    std::mt19937 rng(29);
+    for (int k=0;k<30;++k)
+    {
+        g.size={6+k%6,7+k%5,1+k%9};
+        g.resolution=(k%2) ? .2 : .125;
+        g.lower={-5.2+k,0.13-k,-.6};
+        g.free.resize(g.size.prod());
+        for (auto &cell:g.free) cell=rng()%100>=unsigned(5+3*k);
+        g.free[0]=0;
+        g.free.back()=1;
+        o.iterations=1+k%3;
+        o.seed_strategy=k%2 ? "firi_staged" : "clearance_candidates";
+        o.column_separation=false;
+        const auto reference=extract(g,o);
+        o.column_separation=true;
+        const auto fast=extract(g,o);
+        check(fast.column_rounds && !fast.column_fallbacks && !reference.column_rounds,
+              "Column FIRI not exercised");
+        check(reference.regions.size()==fast.regions.size() &&
+              reference.covered_volume_units==fast.covered_volume_units &&
+              reference.map_bytes==fast.map_bytes && reference.status==fast.status,
+              "Column FIRI changed the map");
+        for (size_t j=0;j<fast.regions.size();++j)
+        {
+            const auto &a=reference.regions[j], &b=fast.regions[j];
+            check(a.seed==b.seed && a.planes.rows()==b.planes.rows() && a.planes==b.planes,
+                  "Column FIRI changed seed or plane");
+        }
+        certifySafety(g,fast);
+        certify(g,fast,o);
+    }
+    for (auto &v:g.free) v=1;
+    check(extract(g,o).regions.size()==1,"Free window changed");
+
+    // A small or invalid window must never enter the indexed path.
+    Planes bounds=Planes::Zero(6,4), raw;
+    bounds.col(3).setConstant(-1);
+    Eigen::Matrix3Xd points(3,1);
+    points.col(0)=Vec3(.25,0,0);
+    const auto columns=detail::blockerColumns(points);
+    check(!detail::columnFirstRound(bounds,points,columns,Vec3::Zero(),1e-6,raw),
+          "Window tolerance guard missing");
+    check(!detail::columnFirstRound(bounds,points,columns,points.col(0),.2,raw),
+          "Degenerate seed normalized");
+    std::cout<<"COLUMN FIRI PASS"<<std::endl;
+}
+
 int main()
 {
     try
@@ -358,6 +416,7 @@ int main()
         checkShortcut();
         checkAdaptive();
         checkWindow();
+        checkHalfspaces();
         Grid g;
         g.size = {30, 30, 12};
         g.resolution = .2;

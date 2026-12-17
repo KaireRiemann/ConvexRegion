@@ -35,6 +35,7 @@ add_library(convex_cover
     src/core/profile.cpp
     src/core/seed_sampler.cpp
     src/core/region_inflation.cpp
+    src/core/halfspace_geometry.cpp
     src/core/coverage_tracker.cpp
 )
 target_link_libraries(convex_cover PUBLIC convex_firi)

@@ -51,7 +51,7 @@ namespace convex_free_space
         bool column_separation{true};
         int refill_candidates{1}; // rank bounded batches only after hitting the budget
         bool region_shortcut{false};
-        bool shortcut_preserve_double{false}; // retain all existing double-covered subcubes
+        bool shortcut_preserve_double{false}; // Retain double-covered subcubes.
     };
 
     struct Result
@@ -106,6 +106,8 @@ namespace convex_free_space
         double mvie_lbfgs_seconds{0};
         double prune_witness_seconds{0};
         double prune_lp_seconds{0};
+        size_t column_rounds{0}, column_fallbacks{0};
+        double column_round_seconds{0};
         size_t firi_calls{0}, mvie_calls{0}, prune_lp_calls{0};
         size_t reuse_considered{0}, reused_regions{0}, reuse_invalid{0};
         size_t reuse_no_gain{0}, reuse_budget_skipped{0}, reuse_low_gain{0};

@@ -24,7 +24,6 @@ namespace convex_free_space
     {
         pnh_.param("adaptive_coverage", options_.adaptive_coverage, false);
         pnh_.param("boundary_subdivisions", options_.boundary_subdivisions, 8);
-        pnh_.param("column_separation", options_.column_separation, true);
         pnh_.param("refill_candidates", options_.refill_candidates, 1);
         pnh_.param("region_shortcut", options_.region_shortcut, false);
         pnh_.param("shortcut_preserve_double", options_.shortcut_preserve_double, false);

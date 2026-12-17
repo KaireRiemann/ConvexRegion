@@ -578,6 +578,9 @@ namespace convex_free_space
         selected.mvie_lbfgs_seconds += other.mvie_lbfgs_seconds;
         selected.prune_witness_seconds += other.prune_witness_seconds;
         selected.prune_lp_seconds += other.prune_lp_seconds;
+        selected.column_rounds += other.column_rounds;
+        selected.column_fallbacks += other.column_fallbacks;
+        selected.column_round_seconds += other.column_round_seconds;
         selected.firi_calls += other.firi_calls;
         selected.mvie_calls += other.mvie_calls;
         selected.prune_unproven += other.prune_unproven;

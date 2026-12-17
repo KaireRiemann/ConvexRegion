@@ -1,6 +1,7 @@
 #include <convex_free_space/detail/window.hpp>
 #include <convex_free_space/detail/region_inflation.hpp>
 #include <firi/firi.hpp>
+#include <convex_free_space/detail/halfspace_geometry.hpp>
 #include <convex_free_space/detail/timing.hpp>
 #include <algorithm>
 #include <chrono>
@@ -208,7 +209,19 @@ namespace convex_free_space::detail
         const bool resume = first_round && iterations > 1 && first_round->rows();
         if (resume)
             raw.swap(*first_round);
-        const bool ok = firi::firi(bounds, obstacles, seed, seed, raw, iterations, 1e-6, &profile, resume);
+        bool fast=false;
+        if (!resume && columns)
+        {
+            const auto start=Clock::now();
+            fast=columnFirstRound(bounds,obstacles,*columns,seed,grid.resolution,raw);
+            const double seconds=elapsed(start);
+            timing.column_round_seconds+=seconds;
+            profile.halfspace_seconds+=seconds;
+            if (fast) ++timing.column_rounds;
+            else ++timing.column_fallbacks;
+        }
+        const bool ok = (fast && iterations==1) ||
+            firi::firi(bounds, obstacles, seed, seed, raw, iterations, 1e-6, &profile, resume || fast);
         if (first_round && iterations == 1 && ok && raw.allFinite())
             *first_round = raw;
         timing.firi_transform_seconds += profile.transform_seconds;

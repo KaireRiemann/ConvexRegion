@@ -342,9 +342,17 @@ namespace firi
 
             if (profile) profile->transform_seconds += profileElapsed(transform_start);
             const auto halfspace_start = ProfileClock::now();
+            // A point farther than both endpoints cannot cut either one.
+            // Delay its normalization until it actually wins. Leave a roundoff guard.
+            const double safeRadius =
+                (1.0 + 1e-12) * std::max(fwd_a.norm(), fwd_b.norm()) + epsilon;
+            Eigen::VectorXi live(N);
+            int liveCount = N;
             for (int i = 0; i < N; i++)
             {
+                live(i) = i;
                 distRs(i) = forwardPC.col(i).norm();
+                if (distRs(i) > safeRadius) continue;
                 tangents(i, 3) = -distRs(i);
                 tangents.block<1, 3>(i, 0) = forwardPC.col(i).transpose() / distRs(i);
                 if (tangents.block<1, 3>(i, 0).dot(fwd_a) + tangents(i, 3) > epsilon)
@@ -394,7 +402,15 @@ namespace firi
                 }
                 else
                 {
-                    forwardH.row(nH) = tangents.row(pcMinId);
+                    if (distRs(pcMinId) > safeRadius)
+                    {
+                        forwardH.block<1, 3>(nH, 0) = forwardPC.col(pcMinId).transpose() / distRs(pcMinId);
+                        forwardH(nH, 3) = -distRs(pcMinId);
+                    }
+                    else
+                    {
+                        forwardH.row(nH) = tangents.row(pcMinId);
+                    }
                     pcFlags(pcMinId) = 0;
                 }
 
@@ -413,8 +429,11 @@ namespace firi
                     }
                 }
                 minSqrR = INFINITY;
-                for (int j = 0; j < N; ++j)
+                // Stable compaction preserves the reference tie ordering.
+                int kept = 0;
+                for (int idx = 0; idx < liveCount; ++idx)
                 {
+                    const int j = live(idx);
                     if (pcFlags(j))
                     {
                         if (forwardH.block<1, 3>(nH, 0).dot(forwardPC.col(j)) + forwardH(nH, 3) > -epsilon)
@@ -424,6 +443,7 @@ namespace firi
                         else
                         {
                             completed = false;
+                            live(kept++) = j;
                             if (minSqrR > distRs(j))
                             {
                                 pcMinId = j;
@@ -432,6 +452,7 @@ namespace firi
                         }
                     }
                 }
+                liveCount = kept;
                 ++nH;
             }
 

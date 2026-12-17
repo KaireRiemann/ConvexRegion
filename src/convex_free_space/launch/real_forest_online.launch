@@ -3,13 +3,7 @@
   <arg name="speed" default="1.0"/>
   <arg name="duration" default="60"/>
   <arg name="target_coverage" default="0.90"/>
-  <arg name="staged_firi" default="true"/>
-  <arg name="column_separation" default="true"/>
-  <arg name="region_shortcut" default="$(arg staged_firi)"/>
-  <arg name="shortcut_preserve_double" default="false"/>
-  <arg name="refill_candidates" default="4"/>
   <arg name="adaptive_coverage" default="true"/>
-  <arg name="boundary_subdivisions" default="8"/>
   <arg name="reuse_regions" default="false"/>
   <include file="$(find convex_free_space)/launch/marsim_online.launch">
     <arg name="sim_config" value="$(find convex_free_space)/config/marsim_real_forest.yaml"/>
@@ -18,13 +12,7 @@
     <arg name="speed" value="$(arg speed)"/>
     <arg name="duration" value="$(arg duration)"/>
     <arg name="target_coverage" value="$(arg target_coverage)"/>
-    <arg name="staged_firi" value="$(arg staged_firi)"/>
-    <arg name="column_separation" value="$(arg column_separation)"/>
-    <arg name="region_shortcut" value="$(arg region_shortcut)"/>
-    <arg name="shortcut_preserve_double" value="$(arg shortcut_preserve_double)"/>
-    <arg name="refill_candidates" value="$(arg refill_candidates)"/>
     <arg name="adaptive_coverage" value="$(arg adaptive_coverage)"/>
-    <arg name="boundary_subdivisions" value="$(arg boundary_subdivisions)"/>
     <arg name="reuse_regions" value="$(arg reuse_regions)"/>
   </include>
 </launch>

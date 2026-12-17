@@ -25,6 +25,9 @@ namespace convex_free_space
         out << ",\"prune_witness_seconds\":" << r.prune_witness_seconds;
         out << ",\"prune_lp_seconds\":" << r.prune_lp_seconds;
         out << ",\"fallback_seconds\":" << r.fallback_seconds;
+        out << ",\"column_rounds\":" << r.column_rounds;
+        out << ",\"column_fallbacks\":" << r.column_fallbacks;
+        out << ",\"column_round_seconds\":" << r.column_round_seconds;
         out << ",\"firi_calls\":" << r.firi_calls;
         out << ",\"mvie_calls\":" << r.mvie_calls;
         out << ",\"prune_lp_calls\":" << r.prune_lp_calls;

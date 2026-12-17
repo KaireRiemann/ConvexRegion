@@ -47,3 +47,7 @@ measured extraction results are in [the forest scene report](src/convex_free_spa
 
 - [FIRI / GCOPTER](https://github.com/ZJU-FAST-Lab/GCOPTER) for the convex region inflation implementation and geometry utilities.
 - [MARSIM](https://github.com/hku-mars/MARSIM) for the LiDAR simulation framework.
+
+## Stable FIRI extraction
+
+The forest launch uses a single nearest-plane rule with a column index for the first round and compact active sets for subsequent rounds. The shared [configuration](src/convex_free_space/config/cover_stable.yaml) and [desktop validation report](src/convex_free_space/issues/011-firi-stable.md) describe the 90% coverage target and 50% geometry budget. Rebuild all dependent targets after changing the C++ headers.

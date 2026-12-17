@@ -14,3 +14,7 @@ d7b7bd66597ca1355d7bf16d902cf17da638ad0fd98870673f209a329ded0abf  sdlp.hpp
 Layout refactor 2026-12-09: moved the five solver/geometry headers and LICENSE
 from third_party/gcopter to include/firi; header contents unchanged in this move.
 ROG backend provenance is now map_manager/rog_map/SOURCE.txt.
+
+2026-12-17: firi.hpp delays normalization for far points and compacts
+surviving indices in the original order. These optimizations are always on.
+The grid extractor supplies raw first-round planes for MVIE continuations.

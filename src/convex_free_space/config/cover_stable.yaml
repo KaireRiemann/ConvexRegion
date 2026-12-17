@@ -1,0 +1,21 @@
+# Shared static ROG snapshot extractor. The ROI is supplied by the map.
+mode: static
+input_source: rog_map
+seed_strategy: firi_staged
+seed_candidates: 4
+random_seed: 42
+firi_iterations: 3
+prune_redundant_planes: true
+prefer_uncovered_centers: true
+region_shortcut: true
+shortcut_preserve_double: false
+refill_candidates: 4
+coverage_subdivisions: 2
+boundary_subdivisions: 8
+max_regions: 2000
+max_attempts: 5000
+max_memory_ratio: 0.5
+grid_bytes_per_voxel: 4.0
+output_prefix: ""
+log_progress: false
+publish_diagnostics: false
