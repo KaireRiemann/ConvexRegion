@@ -1,5 +1,5 @@
 #include <convex_free_space/ros/cover_node.hpp>
-#include <firi/geo_utils.hpp>
+#include <convex_free_space/detail/window.hpp>
 #include <algorithm>
 #include <iomanip>
 #include <sstream>
@@ -165,11 +165,30 @@ namespace convex_free_space
             seeds.points.push_back(point(region.seed));
         }
         array.markers.push_back(seeds);
+        // Publish the exact ROI and its meshes in one MarkerArray. The live
+        // ROG window may already be several frames ahead of this result.
+        auto roi = base("completed_roi", 0, visualization_msgs::Marker::LINE_LIST);
+        roi.scale.x = .045;
+        roi.color.r = .1;
+        roi.color.g = .45;
+        roi.color.b = .65;
+        roi.color.a = 1;
+        for (int corner=0; corner<8; ++corner)
+            for (int bit : {1,2,4})
+                if (!(corner & bit))
+                    for (int v : {corner, corner | bit})
+                    {
+                        Vec3 p = grid.lower;
+                        for (int k=0; k<3; ++k)
+                            if (v & (1<<k)) p[k] = grid.upper()[k];
+                        roi.points.push_back(point(p));
+                    }
+        array.markers.push_back(std::move(roi));
         int id = 0;
         for (const auto &region : result.regions)
         {
             Eigen::Matrix3Xd vertices;
-            if (!geo_utils::enumerateVs(region.planes, vertices))
+            if (!detail::windowVertices(grid, region, vertices))
             {
                 continue;
             }
@@ -227,7 +246,7 @@ namespace convex_free_space
             {
                 occupancy.markers.push_back(marker);
             }
-            else if (marker.ns == "corridors")
+            else if (marker.ns == "corridors" || marker.ns == "completed_roi")
             {
                 regions.markers.push_back(marker);
             }

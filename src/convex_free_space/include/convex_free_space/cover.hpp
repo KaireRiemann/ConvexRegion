@@ -46,6 +46,12 @@ namespace convex_free_space
         bool prune_redundant_planes{true};
         bool prefer_uncovered_centers{true};
         size_t max_seed_draws{1000000};
+        bool adaptive_coverage{false};
+        int boundary_subdivisions{8}; // per original voxel axis, 4 or 8
+        bool column_separation{true};
+        int refill_candidates{1}; // rank bounded batches only after hitting the budget
+        bool region_shortcut{false};
+        bool shortcut_preserve_double{false}; // retain all existing double-covered subcubes
     };
 
     struct Result
@@ -80,6 +86,16 @@ namespace convex_free_space
         double seed_maintenance_seconds{0};
         double coverage_commit_seconds{0};
         double center_count_seconds{0};
+        size_t prune_unproven{0};
+        size_t repair_column_hits{0}, repair_voxels_skipped{0};
+        size_t witness_column_hits{0}, witness_splits{0};
+        size_t refill_evaluated{0}, refill_over_budget{0};
+        double boundary_seconds{0};
+        size_t boundary_updates{0}, boundary_extra_units{0};
+        double base_coverage{0};
+        double shortcut_seconds{0};
+        size_t shortcut_passes{0}, shortcut_removed{0}, shortcut_bytes_freed{0};
+        size_t shortcut_bridge_skips{0}, shortcut_refill_regions{0};
         double reuse_clip_seconds{0};
         double reuse_ranking_seconds{0};
         double reuse_validation_seconds{0};

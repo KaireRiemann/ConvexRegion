@@ -1,0 +1,7 @@
+Copied without modification from:
+/home/diffbot/ros1_ws/real_planner/src/General-Planner/src/Planner/mars_uav_sim/perfect_drone_sim/pcd/forest.pcd
+
+SHA256: 7b08e930b7c76c214576ad2e9df76d3de1e5c4cb232c372c535a427ecdcb4b2d
+Points: 281253
+Format: binary PCD v0.7; original RGB, XYZ and padding preserved.
+The original real_planner repository was not modified.

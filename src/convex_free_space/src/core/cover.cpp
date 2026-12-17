@@ -1,4 +1,9 @@
+#include <convex_free_space/detail/window.hpp>
+#include <convex_free_space/detail/region_shortcut.hpp>
+#include <convex_free_space/detail/boundary_certificate.hpp>
 #include <convex_free_space/cover.hpp>
+#include <convex_free_space/detail/box_proposals.hpp>
+#include <memory>
 #include <convex_free_space/detail/coverage_tracker.hpp>
 #include <convex_free_space/detail/region_inflation.hpp>
 #include <convex_free_space/detail/seed_sampler.hpp>
@@ -10,21 +15,40 @@
 #include <stdexcept>
 namespace convex_free_space
 {
+    namespace
+    {
+        bool hasObliqueFace(const Planes &planes)
+        {
+            for (int row = 0; row < planes.rows(); ++row)
+            {
+                const Vec3 n = planes.row(row).head<3>().transpose().normalized();
+                if ((n.cwiseAbs().array() > 1e-6).count() > 1)
+                    return true;
+            }
+            return false;
+        }
+    }
+
     Result extract(const Grid &grid, const Options &options,
                    const std::function<void(const Result &)> &progress,
                    const std::function<void(const SeedEvent &)> &trace,
                    const std::vector<Region> &previous_regions)
     {
         grid.validate();
+        if (options.adaptive_coverage && (options.coverage_subdivisions != 2 ||
+            (options.boundary_subdivisions != 4 && options.boundary_subdivisions != 8)))
+            throw std::invalid_argument("Adaptive coverage requires base 2 and boundary 4 or 8");
+        const bool staged = options.seed_strategy == "firi_staged";
+        const bool hybrid = options.seed_strategy == "hybrid";
         if (!std::isfinite(options.target_coverage) || options.target_coverage <= 0 ||
             options.target_coverage > 1 || !std::isfinite(options.max_memory_ratio) ||
             options.max_memory_ratio <= 0 || !std::isfinite(options.grid_bytes_per_voxel) ||
             options.grid_bytes_per_voxel <= 0 || options.iterations < 1 ||
             options.max_regions < 1 || options.max_attempts < 1 || options.seed_candidates < 1 ||
-            options.max_seed_draws < 1 ||
+            options.max_seed_draws < 1 || options.refill_candidates < 1 ||
             (options.coverage_subdivisions != 1 && options.coverage_subdivisions != 2 &&
              options.coverage_subdivisions != 4) ||
-            (options.seed_strategy != "uniform_uncovered" && options.seed_strategy != "rejection" &&
+            (!hybrid && !staged && options.seed_strategy != "uniform_uncovered" && options.seed_strategy != "rejection" &&
              options.seed_strategy != "clearance_candidates"))
         {
             throw std::invalid_argument("Invalid extraction options");
@@ -46,7 +70,12 @@ namespace convex_free_space
                 obstacles.col(obstacle_index++) = grid.center(i);
             }
         }
-        detail::SeedSampler sampler(grid, obstacles, options, coverage.pending());
+        const auto columns = options.column_separation ? detail::blockerColumns(obstacles)
+                                                        : detail::Columns{};
+        Options sampling = options;
+        if (hybrid || staged) sampling.seed_strategy = "clearance_candidates";
+        detail::SeedSampler sampler(grid, obstacles, sampling, coverage.pending());
+        std::unique_ptr<detail::BoxProposals> boxes;
         result.initialization_seconds = detail::elapsed(start);
         result.status = result.free_voxels ? "attempt_limit" : "no_free_space";
         // Rank by approximate current free coverage per byte, so freshly generated
@@ -202,7 +231,7 @@ namespace convex_free_space
                     }
                 }
             }
-            if (!safe)
+            if (!safe || (staged && obstacles.cols() && !hasObliqueFace(candidate.planes)))
             {
                 ++result.reuse_invalid;
                 continue;
@@ -255,7 +284,89 @@ namespace convex_free_space
                 progress(result);
             }
         }
-        while (result.free_voxels && result.freeSpaceCoverage() + 1e-12 < options.target_coverage &&
+        detail::BoundaryCertificate boundary(grid, options.boundary_subdivisions);
+        // Keep seed selection and the refill score on a common 2^3 basis.
+        // Probe only near the goal. At every exit certify the actual final set.
+        const auto reached = [&]() {
+            if (result.coverage() + 1e-12 >= options.target_coverage) return true;
+            if (!options.adaptive_coverage || result.coverage() + .05 < options.target_coverage)
+                return false;
+            boundary.update(coverage, result);
+            if (boundary.lowerBound(result) + 1e-12 < options.target_coverage) return false;
+            if (options.region_shortcut && !result.shortcut_passes)
+            {
+                detail::shortcutRegions(grid, options, result);
+                boundary.update(coverage, result);
+            }
+            return boundary.lowerBound(result) + 1e-12 >= options.target_coverage;
+        };
+        const auto cost = [](const Region &region) -> size_t {
+            return sizeof(Region) + region.planes.size() * sizeof(double);
+        };
+        const auto fits = [&](const Region &region) {
+            return sizeof(result.regions) + result.regions.size() * sizeof(Region) +
+                       result.planes * 4 * sizeof(double) + cost(region)
+                   <= options.max_memory_ratio * result.grid_bytes;
+        };
+        const auto commit = [&](Region &&candidate, const detail::CoverageGain &gain,
+                                size_t removed, bool fill) {
+            result.regions.reserve(result.regions.size() + 1);
+            if (result.shortcut_passes)
+                ++result.shortcut_refill_regions;
+            result.planes_removed += removed;
+            result.planes += candidate.planes.rows();
+            result.regions.push_back(std::move(candidate));
+            {
+                detail::ScopedTimer timer(result.coverage_commit_seconds);
+                coverage.accept(gain, result);
+            }
+            if (!fill)
+            {
+                detail::ScopedTimer timer(result.seed_maintenance_seconds);
+                sampler.updateCoverage(result.regions.back().planes, coverage);
+            }
+            result.map_bytes = storageBytes(result.regions);
+        };
+
+        // Generate a small batch only after the first budget hit. Never admit
+        // an overlapping candidate using the stale gain measured before a commit.
+        struct Proposal
+        {
+            Region region;
+            detail::CoverageGain gain;
+            size_t removed;
+        };
+        std::vector<Proposal> batch;
+        int batch_draws = 0;
+        const auto flush = [&]() {
+            bool changed = false;
+            while (!batch.empty() && result.regions.size() < size_t(options.max_regions) &&
+                   !reached())
+            {
+                auto best = batch.end();
+                for (auto it = batch.begin(); it != batch.end(); ++it)
+                {
+                    if (!fits(it->region)) continue;
+                    if (changed)
+                    {
+                        detail::ScopedTimer timer(result.coverage_update_seconds);
+                        it->gain = coverage.evaluate(it->region.planes);
+                    }
+                    if (!it->gain.volume_units) continue;
+                    if (best == batch.end() ||
+                        double(it->gain.volume_units) * cost(best->region) >
+                        double(best->gain.volume_units) * cost(it->region))
+                        best = it;
+                }
+                if (best == batch.end()) break;
+                commit(std::move(best->region), best->gain, best->removed, false);
+                if (progress) progress(result);
+                batch.erase(best);
+                changed = true;
+            }
+            batch.clear();
+        };
+        while (result.free_voxels && !reached() &&
                result.attempts < size_t(options.max_attempts))
         {
             if (result.regions.size() >= size_t(options.max_regions))
@@ -263,7 +374,8 @@ namespace convex_free_space
                 result.status = "region_limit";
                 break;
             }
-            if (sampler.empty())
+            const bool fill = hybrid && (result.attempts >= 3 || sampler.empty());
+            if (!fill && sampler.empty())
             {
                 result.status = "seed_exhausted";
                 break;
@@ -271,15 +383,20 @@ namespace convex_free_space
             const bool boundary_phase = sampler.boundaryPhase();
             const auto sampling_start = std::chrono::steady_clock::now();
             size_t seed_voxel = 0;
-            const bool drawn = sampler.draw(coverage, result, seed_voxel);
+            Region candidate;
+            if (fill && !boxes)
+                boxes = std::make_unique<detail::BoxProposals>(grid, coverage);
+            const bool drawn = fill ? boxes->next(coverage, candidate, seed_voxel)
+                                    : sampler.draw(coverage, result, seed_voxel);
             result.sampling_seconds +=
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - sampling_start)
                     .count();
             if (!drawn)
             {
-                result.status = "sampling_limit";
+                result.status = fill ? "seed_exhausted" : "sampling_limit";
                 break;
             }
+            if (!fill)
             {
                 detail::ScopedTimer timer(result.seed_maintenance_seconds);
                 sampler.markUsed(seed_voxel);
@@ -298,65 +415,102 @@ namespace convex_free_space
                            decision, boundary_phase});
                 }
             };
-            const auto inflation_start = std::chrono::steady_clock::now();
             size_t removed = 0;
-            Region candidate =
-                detail::inflateRegion(grid, obstacles, grid.center(seed_voxel), options.iterations,
-                                      options.prune_redundant_planes, removed, result);
-            result.inflation_seconds +=
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - inflation_start)
-                    .count();
-            if (!candidate.planes.rows() || !contains(candidate.planes, candidate.seed))
+            detail::CoverageGain gain;
+            const bool require_oblique = staged && obstacles.cols() != 0;
+            const bool can_refine = require_oblique && options.iterations > 1;
+            Planes first_round;
+            bool valid = false;
+            // Keep the first useful FIRI result. Only rejected first passes pay for MVIE.
+            for (int pass = 0; pass < (can_refine ? 2 : 1); ++pass)
             {
-                ++result.rejected;
-                event("invalid_region", 0);
-                continue;
+                if (!fill)
+                {
+                    detail::ScopedTimer timer(result.inflation_seconds);
+                    const int rounds = can_refine && pass == 0 ? 1 : options.iterations;
+                    removed = 0;
+                    candidate = detail::inflateRegion(
+                        grid, obstacles, grid.center(seed_voxel), rounds,
+                        options.prune_redundant_planes, removed, result,
+                        can_refine ? &first_round : nullptr,
+                        options.column_separation ? &columns : nullptr);
+                }
+                if (!candidate.planes.rows() || !candidate.planes.allFinite() ||
+                    !contains(candidate.planes, candidate.seed) ||
+                    (require_oblique && !hasObliqueFace(candidate.planes)))
+                    continue;
+                valid = true;
+                detail::ScopedTimer timer(result.coverage_update_seconds);
+                gain = coverage.evaluate(candidate.planes);
+                if (!gain.masks.empty())
+                    break;
             }
-            const auto coverage_start = std::chrono::steady_clock::now();
-            const detail::CoverageGain gain = coverage.evaluate(candidate.planes);
-            result.coverage_update_seconds +=
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - coverage_start)
-                    .count();
             if (gain.masks.empty())
             {
                 ++result.rejected;
-                event("no_gain", 0);
+                event(valid ? "no_gain" : "invalid_region", 0);
                 continue;
             }
-            // Reserve exactly the next size so the final map capacity is explicit.
-            // Budget is checked before mutation, including the retained seed/objects.
-            const size_t next_bytes =
-                sizeof(result.regions) + (result.regions.size() + 1) * sizeof(Region) +
-                (result.planes + candidate.planes.rows()) * 4 * sizeof(double);
-            if (next_bytes > options.max_memory_ratio * result.grid_bytes)
+            // At most one compaction. The candidate retains its exact marginal
+            // gain because compaction preserves the certified union.
+            if (!fits(candidate) && options.region_shortcut && !result.shortcut_passes)
+                detail::shortcutRegions(grid, options, result);
+            if (result.shortcut_passes && !fill && options.refill_candidates > 1)
+            {
+                // Even a tetrahedron needs four planes. Do not spend more
+                // FIRI calls when no bounded 3-D region could fit.
+                if (result.map_bytes + sizeof(Region) + 4 * 4 * sizeof(double) >
+                    options.max_memory_ratio * result.grid_bytes)
+                {
+                    result.status = "memory_budget";
+                    event("memory_budget", gain.volume_units);
+                    break;
+                }
+                ++result.refill_evaluated;
+                ++batch_draws;
+                if (fits(candidate))
+                {
+                    batch.push_back({std::move(candidate), std::move(gain), removed});
+                    event("refill_candidate", batch.back().gain.volume_units);
+                }
+                else
+                {
+                    ++result.refill_over_budget;
+                    event("refill_over_budget", gain.volume_units);
+                }
+                if (batch_draws == options.refill_candidates)
+                {
+                    if (batch.empty())
+                    {
+                        result.status = "memory_budget";
+                        break;
+                    }
+                    flush();
+                    batch_draws = 0;
+                }
+                continue;
+            }
+            if (!fits(candidate))
             {
                 result.status = "memory_budget";
                 event("memory_budget", gain.volume_units);
                 break;
             }
-            result.regions.reserve(result.regions.size() + 1);
-            result.planes_removed += removed;
-            result.planes += candidate.planes.rows();
-            result.regions.push_back(std::move(candidate));
-            {
-                detail::ScopedTimer timer(result.coverage_commit_seconds);
-                coverage.accept(gain, result);
-            }
-            {
-                detail::ScopedTimer timer(result.seed_maintenance_seconds);
-                sampler.updateCoverage(result.regions.back().planes, coverage);
-            }
-            result.map_bytes = storageBytes(result.regions);
+            commit(std::move(candidate), gain, removed, fill);
             event("accepted", gain.volume_units);
-            if (progress)
-            {
-                progress(result);
-            }
+            if (progress) progress(result);
+        }
+        flush(); // attempts, seed pool or sampling limit may end a partial batch
+        if (options.region_shortcut && !result.shortcut_passes)
+            detail::shortcutRegions(grid, options, result);
+        result.base_coverage = result.coverage();
+        if (options.adaptive_coverage)
+        {
+            boundary.update(coverage, result);
+            boundary.finalize(result);
         }
         if (result.free_voxels && result.freeSpaceCoverage() + 1e-12 >= options.target_coverage)
-        {
             result.status = "target_reached";
-        }
         const auto center_start = detail::Clock::now();
         for (size_t i = 0; i < grid.free.size(); ++i)
         {
@@ -396,6 +550,14 @@ namespace convex_free_space
                                cold.map_bytes < incremental.map_bytes);
         Result &selected = use_cold ? cold : incremental;
         const Result &other = use_cold ? incremental : cold;
+        selected.repair_column_hits += other.repair_column_hits;
+        selected.repair_voxels_skipped += other.repair_voxels_skipped;
+        selected.witness_column_hits += other.witness_column_hits;
+        selected.witness_splits += other.witness_splits;
+        selected.boundary_seconds += other.boundary_seconds;
+        selected.boundary_updates += other.boundary_updates;
+        selected.shortcut_seconds += other.shortcut_seconds;
+        selected.shortcut_passes += other.shortcut_passes;
         selected.sampling_seconds += other.sampling_seconds;
         selected.inflation_seconds += other.inflation_seconds;
         selected.coverage_update_seconds += other.coverage_update_seconds;
@@ -418,6 +580,7 @@ namespace convex_free_space
         selected.prune_lp_seconds += other.prune_lp_seconds;
         selected.firi_calls += other.firi_calls;
         selected.mvie_calls += other.mvie_calls;
+        selected.prune_unproven += other.prune_unproven;
         selected.prune_lp_calls += other.prune_lp_calls;
 
         // Reuse diagnostics describe the attempted reuse pass; retained count describes output.
@@ -445,6 +608,8 @@ namespace convex_free_space
             {
                 throw std::runtime_error("Invalid region certificate");
             }
+            if (!detail::withinWindow(grid, region.planes))
+                throw std::runtime_error("Region not certified inside extraction window");
             for (size_t i = 0; i < grid.free.size(); ++i)
             {
                 if (!grid.free[i] &&

@@ -29,7 +29,10 @@ namespace convex_free_space
           << ",\"free_volume_m3\":" << free_volume
           << ",\"covered_free_volume_lower_bound_m3\":" << covered_free_volume
           << ",\"free_space_coverage_lower_bound\":" << result.freeSpaceCoverage()
-          << ",\"coverage_subdivisions\":" << options_.coverage_subdivisions
+          << ",\"adaptive_coverage\":" << (options_.adaptive_coverage ? "true" : "false")
+          << ",\"base_coverage_subdivisions\":" << options_.coverage_subdivisions
+          << ",\"coverage_subdivisions\":" << (options_.adaptive_coverage ?
+                 options_.boundary_subdivisions : options_.coverage_subdivisions)
           << ",\"whole_voxel_union_coverage\":"
           << (result.free_voxels ? double(result.covered_voxels) / result.free_voxels : 0)
           << ",\"coverage_lower_bound\":" << result.freeSpaceCoverage() << ",\"center_coverage\":"
@@ -47,6 +50,12 @@ namespace convex_free_space
           << ",\"memory_ratio\":" << result.memoryRatio()
           << ",\"roi_float_probability_bytes\":" << 4 * grid.free.size()
           << ",\"rog_probability_buffer_bytes\":" << rogBytes()
+          << ",\"memory_ratio_rog\":";
+        if (rogBytes())
+            s << double(result.map_bytes) / rogBytes();
+        else
+            s << "null";
+        s << ",\"memory_ratio_roi\":" << result.memoryRatio()
           << ",\"process_peak_rss_kib\":" << usage.ru_maxrss << ",\"seed_strategy\":\""
           << options_.seed_strategy << "\",\"seed_draws\":" << result.seed_draws
           << ",\"obstacle_rejections\":" << result.obstacle_rejections
@@ -62,6 +71,10 @@ namespace convex_free_space
           << ",\"resolution\":" << grid.resolution << ",\"random_seed\":" << options_.random_seed
           << ",\"target_coverage\":" << options_.target_coverage
           << ",\"max_memory_ratio\":" << options_.max_memory_ratio;
+        s << ",\"region_shortcut\":" << (options_.region_shortcut ? "true" : "false")
+          << ",\"shortcut_preserve_double\":" << (options_.shortcut_preserve_double ? "true" : "false");
+        s << ",\"column_separation\":" << (options_.column_separation ? "true" : "false")
+          << ",\"refill_candidates\":" << options_.refill_candidates;
         writeProfileJson(s, result);
         s << ",\"reuse_regions_enabled\":" << (reuse_regions_ ? "true" : "false") << "}";
         return s.str();

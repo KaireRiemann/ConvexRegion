@@ -5,7 +5,8 @@ namespace convex_free_space::detail
 {
     SeedSampler::SeedSampler(const Grid &grid, const Eigen::Matrix3Xd &obstacles,
                              const Options &options, const std::vector<size_t> &free_voxels)
-        : grid_(grid), obstacles_(obstacles), options_(options), rng_(options.random_seed),
+        : grid_(grid), obstacles_(obstacles), options_(options),
+          clearance_cache_(grid.free.size(), -1.0), rng_(options.random_seed),
           seed_pool_(free_voxels), exploration_pool_(free_voxels), used_(grid.free.size(), 0),
           center_covered_(grid.free.size(), 0)
     {
@@ -20,8 +21,10 @@ namespace convex_free_space::detail
         return options_.prefer_uncovered_centers && exploration_pool_.empty();
     }
 
-    double SeedSampler::clearanceSquared(size_t voxel) const
+    double SeedSampler::clearanceSquared(size_t voxel)
     {
+        if (clearance_cache_[voxel] >= 0)
+            return clearance_cache_[voxel];
         const Vec3 point = grid_.center(voxel);
         const double value =
             std::min((point - grid_.lower).minCoeff(), (grid_.upper() - point).minCoeff());
@@ -33,6 +36,7 @@ namespace convex_free_space::detail
                     .cwiseMax(0.0);
             squared = std::min(squared, delta.squaredNorm());
         }
+        clearance_cache_[voxel] = squared;
         return squared;
     }
 

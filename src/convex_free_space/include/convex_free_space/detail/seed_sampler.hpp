@@ -17,10 +17,11 @@ namespace convex_free_space::detail
         void updateCoverage(const Planes &region, const CoverageTracker &coverage);
 
     private:
-        double clearanceSquared(size_t voxel) const;
+        double clearanceSquared(size_t voxel);
         const Grid &grid_;
         const Eigen::Matrix3Xd &obstacles_;
         const Options &options_;
+        std::vector<double> clearance_cache_; // Per snapshot, never carried to the next grid.
         std::mt19937 rng_;
         std::vector<size_t> seed_pool_, exploration_pool_;
         std::vector<uint8_t> used_, center_covered_;

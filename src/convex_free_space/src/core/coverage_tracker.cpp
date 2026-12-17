@@ -43,34 +43,40 @@ namespace convex_free_space::detail
         return covered_[voxel];
     }
 
+    uint64_t CoverageTracker::cellMask(const Planes &region, const Vec3 &center, uint64_t known) const
+    {
+        uint64_t mask = 0;
+        if (contains(region, center, grid_.resolution / 2))
+        {
+            mask = complete_mask_;
+        }
+        else if (subdivisions_ > 1)
+        {
+            // A separating face rules out every subvoxel of this free cell.
+            if (separatesVoxel(region, center, grid_.resolution / 2))
+            {
+                return 0;
+            }
+            for (size_t k = 0; k < offsets_.size(); ++k)
+            {
+                if (!(known & (uint64_t(1) << k)) &&
+                    contains(region, center + offsets_[k], sub_resolution_ / 2))
+                {
+                    mask |= uint64_t(1) << k;
+                }
+            }
+        }
+        mask &= ~known;
+        return mask;
+    }
+
     CoverageGain CoverageTracker::evaluate(const Planes &region) const
     {
         CoverageGain gain;
         for (const size_t voxel : pending_)
         {
             const Vec3 center = grid_.center(voxel);
-            uint64_t mask = 0;
-            if (contains(region, center, grid_.resolution / 2))
-            {
-                mask = complete_mask_;
-            }
-            else if (subdivisions_ > 1)
-            {
-                // A separating face rules out every subvoxel of this free cell.
-                if (separatesVoxel(region, center, grid_.resolution / 2))
-                {
-                    continue;
-                }
-                for (size_t k = 0; k < offsets_.size(); ++k)
-                {
-                    if (!(volume_masks_[voxel] & (uint64_t(1) << k)) &&
-                        contains(region, center + offsets_[k], sub_resolution_ / 2))
-                    {
-                        mask |= uint64_t(1) << k;
-                    }
-                }
-            }
-            mask &= ~volume_masks_[voxel];
+            const uint64_t mask = cellMask(region, center, volume_masks_[voxel]);
             if (mask)
             {
                 gain.masks.emplace_back(voxel, mask);

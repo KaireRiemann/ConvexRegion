@@ -18,7 +18,14 @@ namespace convex_free_space::detail
         const std::vector<size_t> &pending() const;
         size_t unitsPerVoxel() const;
         bool covered(size_t voxel) const;
+        uint64_t mask(size_t voxel) const { return volume_masks_[voxel]; }
+        size_t remainingUnits(size_t i) const
+        {
+            return units_per_voxel_ - __builtin_popcountll(volume_masks_[i]);
+        }
         CoverageGain evaluate(const Planes &region) const;
+        // Exact single-cell contribution, also used by the shortcut rasterizer.
+        uint64_t cellMask(const Planes &region, const Vec3 &center, uint64_t known) const;
         void accept(const CoverageGain &gain, Result &result);
 
     private:

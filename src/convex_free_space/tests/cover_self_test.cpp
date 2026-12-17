@@ -1,5 +1,8 @@
+#include <convex_free_space/detail/window.hpp>
+#include <convex_free_space/detail/region_shortcut.hpp>
 #include <convex_free_space/cover.hpp>
 #include <iostream>
+#include <random>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -28,7 +31,7 @@ void certify(const Grid &g, const Result &r, const Options &o)
             }
         }
     }
-    const int n = o.coverage_subdivisions;
+    const int n = o.adaptive_coverage ? o.boundary_subdivisions : o.coverage_subdivisions;
     for (size_t i = 0; i < g.free.size(); ++i)
     {
         if (g.free[i])
@@ -178,11 +181,183 @@ void checkReuse()
                  "no-free, coverage/ROI independent audits and budget fallback\n";
 }
 
+void checkShortcut()
+{
+    Grid g;
+    g.resolution = 1;
+    g.size = {4, 1, 1};
+    g.free.assign(4, 1);
+    Options o;
+    o.region_shortcut = true;
+    auto box = [](double lo, double hi) {
+        Region region;
+        region.seed = Vec3((lo + hi) / 2, .5, .5);
+        region.planes.resize(6, 4);
+        region.planes << -1,0,0,lo, 1,0,0,-hi, 0,-1,0,0, 0,1,0,-1,
+                          0,0,-1,0, 0,0,1,-1;
+        return region;
+    };
+    for (int sub : {1, 2, 4})
+    {
+        o.coverage_subdivisions = sub;
+        Result bridge;
+        // The middle box has zero exclusive volume but is the only
+        // positive-volume link. The outer boxes touch on a face.
+        bridge.regions = {box(0,2), box(1,3), box(2,4)};
+        detail::shortcutRegions(g, o, bridge);
+        check(bridge.regions.size()==3 && bridge.shortcut_bridge_skips==1,
+              "Shortcut deleted a bridge or counted face contact");
+        Result redundant;
+        redundant.regions = {box(0,3), box(1,3), box(2,4)};
+        redundant.reused_regions = 2;
+        Result strict = redundant;
+        const size_t before = storageBytes(redundant.regions);
+        detail::shortcutRegions(g, o, redundant);
+        check(redundant.regions.size()==2 && redundant.planes==12 &&
+              redundant.shortcut_removed==1 && redundant.reused_regions==1 &&
+              redundant.map_bytes==storageBytes(redundant.regions) &&
+              redundant.shortcut_bytes_freed==before-redundant.map_bytes,
+              "Shortcut compaction or accounting failed");
+        o.shortcut_preserve_double = true;
+        detail::shortcutRegions(g,o,strict);
+        check(strict.regions.size()==3, "Lost double coverage");
+        strict.regions = {box(0,4), box(0,4), box(0,4)};
+        detail::shortcutRegions(g,o,strict);
+        check(strict.regions.size()==2, "Simultaneous removal lost second owner");
+        o.shortcut_preserve_double = false;
+    }
+    o.coverage_subdivisions = 2;
+    Result center;
+    // Both cover [0,1]. Only the oblique tip includes the next center.
+    // Its extra plane makes it the first candidate for deletion.
+    auto tip = box(0,1.6);
+    tip.planes.conservativeResize(8,4);
+    tip.planes.row(6) << 1, .2, 0, -1.6;
+    tip.planes.row(7) << 1, -.2, 0, -1.4;
+    center.regions = {tip,box(0,1.4)};
+    detail::shortcutRegions(g,o,center);
+    check(center.regions.size()==1 && contains(center.regions.front().planes, Vec3(1.5,.5,.5)),
+          "Lost a center with no exclusive subcube");
+    // Mixed columns with holes and partial witnesses. Check fast-path
+    // equivalence before testing non-regression with selection enabled.
+    g.size = {12, 10, 9};
+    g.lower = {-1.2, -1., -.9};
+    g.resolution = .2;
+    g.free.resize(g.size.prod());
+    o.seed_strategy = "firi_staged";
+    o.seed_candidates = 4;
+    o.target_coverage = .95;
+    for (unsigned int seed = 1; seed <= 5; ++seed)
+    {
+        std::mt19937 rng(seed);
+        for (auto &cell : g.free) cell = (rng() % 100) > seed * 8;
+        o.column_separation = o.region_shortcut = false;
+        auto original = extract(g, o);
+        o.column_separation = true;
+        auto fast = extract(g, o);
+        check(original.regions.size() == fast.regions.size() &&
+              original.coverage() == fast.coverage(), "Column classification changed the result");
+        for (size_t j = 0; j < fast.regions.size(); ++j)
+            check(fast.regions[j].planes.isApprox(original.regions[j].planes, 0),
+                  "Column classification changed planes");
+        o.region_shortcut = true;
+        o.refill_candidates = 4;
+        auto optimized = extract(g, o);
+        certifySafety(g, optimized);
+        certify(g, optimized, o);
+        check(optimized.coverage() >= original.coverage() &&
+              optimized.center_covered_voxels >= original.center_covered_voxels &&
+              optimized.shortcut_passes <= 1, "Shortcut lost coverage");
+    }
+    std::cout << "SHORTCUT PASS" << std::endl;
+}
+
+void checkAdaptive()
+{
+    Grid g;
+    g.size = {10, 9, 7};
+    g.lower = {-1, -.9, -.7};
+    g.free.assign(g.size.prod(), 1);
+    for (size_t i = 0; i < g.free.size(); ++i)
+        g.free[i] = i % 29 && i % 41;
+    Options o;
+    o.seed_strategy = "firi_staged";
+    o.seed_candidates = 4;
+    o.adaptive_coverage = o.region_shortcut = true;
+    o.refill_candidates = 4;
+    o.target_coverage = .9;
+    for (int n : {4, 8})
+    {
+        o.boundary_subdivisions = n;
+        for (double budget : {.5, 10.})
+        {
+            o.max_memory_ratio = budget;
+            const auto r = extract(g,o);
+            certifySafety(g,r);
+            certify(g,r,o);
+            check(r.boundary_updates && r.boundary_extra_units &&
+                  r.coverage() >= r.base_coverage && r.volume_units_per_voxel == size_t(n*n*n),
+                  "Adaptive mask or volume units incorrect");
+            check((r.status == "target_reached") == (r.coverage()+1e-12 >= o.target_coverage),
+                  "Adaptive status inconsistent");
+        }
+    }
+    std::fill(g.free.begin(),g.free.end(),1);
+    certify(g,extract(g,o),o);
+    std::fill(g.free.begin(),g.free.end(),0);
+    certify(g,extract(g,o),o);
+    o.boundary_subdivisions = 16;
+    bool invalid = false;
+    try { extract(g,o); } catch (const std::invalid_argument &) { invalid = true; }
+    check(invalid, "Unsupported adaptive subdivision accepted");
+    std::cout << "ADAPTIVE PASS" << std::endl;
+}
+
+// Regression from a forest snapshot. The old map passed all in-window
+// voxel checks but had no lower x/y bound and produced a 10^15 m vertex.
+void checkWindow()
+{
+    Grid g;
+    g.size = {34,34,20};
+    g.lower = {-26.,-6.4,0};
+    g.free.assign(g.size.prod(),1);
+    Result result;
+    Region region;
+    region.seed = {-25.700000000000003,-3.499999999999999,1.1};
+    region.planes.resize(6,4);
+    region.planes << 0,0,1,-1.6,
+                     0,0,-1,0.4,
+                     -0.44721359549995676,0.8944271909999165,0,-8.675943752699155,
+                     0,0.894427190999916,0.447213595499958,2.325510696599781,
+                     0.4082482904638616,-0.8164965809277268,0.40824829046386296,6.85857127979286,
+                     0.9577042613611465,0.15961737689352448,-0.2394260653402868,23.064710961114283;
+    result.regions.push_back(region);
+    bool rejected = false;
+    try { certifySafety(g,result); } catch (const std::runtime_error &) { rejected = true; }
+    check(rejected && contains(region.planes,region.seed), "Unbounded output accepted");
+    auto &p = result.regions.front().planes;
+    const int n = p.rows();
+    p.conservativeResize(n+6,4);
+    p.bottomRows(6) << 1,0,0,19.2, -1,0,0,-26, 0,1,0,-.4,
+                       0,-1,0,-6.4, 0,0,1,-4, 0,0,-1,0;
+    certifySafety(g,result);
+    Eigen::Matrix3Xd vertices;
+    check(detail::windowVertices(g,result.regions.front(),vertices), "Empty bounded mesh");
+    for (int i=0; i<vertices.cols(); ++i)
+        check(vertices.col(i).allFinite() && contains(p,vertices.col(i)) &&
+              (vertices.col(i)-g.upper()).maxCoeff() <= 1e-8 &&
+              (g.lower-vertices.col(i)).maxCoeff() <= 1e-8, "Vertex outside ROI");
+    std::cout << "WINDOW PASS" << std::endl;
+}
+
 int main()
 {
     try
     {
         checkReuse();
+        checkShortcut();
+        checkAdaptive();
+        checkWindow();
         Grid g;
         g.size = {30, 30, 12};
         g.resolution = .2;
@@ -306,6 +481,66 @@ int main()
                           << " whole_map_fraction=" << whole_map_fraction << '\n';
             }
         }
+        // Disconnected thin free layers behind blocked voxels need full-cell fills.
+        Grid split;
+        split.size = {22, 18, 12};
+        split.resolution = .2;
+        split.lower = {-2.2, -1.8, -1.2};
+        split.free.assign(22*18*12, 0);
+        for (size_t i=0; i<split.free.size(); ++i)
+        {
+            const auto p = split.center(i);
+            split.free[i] = (p.x() < .3 && p.y() < 1.2 && p.z() > -.7) ||
+                            (p.x() > 1 && std::abs(p.z()) < .2);
+        }
+        Options staged;
+        staged.seed_strategy = "firi_staged";
+        staged.seed_candidates = 4;
+        staged.target_coverage = .9;
+        auto tilted = extract(split, staged);
+        certifySafety(split, tilted);
+        certify(split, tilted, staged);
+        check(!tilted.regions.empty() && tilted.firi_calls > tilted.attempts &&
+                  tilted.mvie_calls == 2 * (tilted.firi_calls - tilted.attempts),
+              "Staged FIRI failed to refine rejected first passes");
+        for (const auto &region : tilted.regions)
+        {
+            bool slanted = false;
+            for (int i = 0; i < region.planes.rows(); ++i)
+                slanted |= (region.planes.row(i).head<3>().normalized().cwiseAbs().array()>1e-6).count()>1;
+            check(slanted, "Staged FIRI returned an axis-aligned region");
+        }
+        auto empty_grid = split;
+        std::fill(empty_grid.free.begin(), empty_grid.free.end(), 1);
+        auto all_free = extract(empty_grid, staged);
+        check(all_free.coverage() == 1 && all_free.regions.size() == 1 && all_free.planes == 6 &&
+                  !all_free.firi_calls, "Staged FIRI full-window case failed");
+        std::fill(empty_grid.free.begin(), empty_grid.free.end(), 0);
+        check(extract(empty_grid, staged).regions.empty(), "Staged FIRI crossed unknown cells");
+        staged.max_memory_ratio = .0001;
+        check(extract(split, staged).status == "memory_budget", "Staged FIRI bypassed budget");
+        std::cout << "STAGED FIRI PASS" << std::endl;
+        Options hybrid;
+        hybrid.seed_strategy = "hybrid";
+        hybrid.seed_candidates = 4;
+        hybrid.target_coverage = .99;
+        for (int subdivisions : {1,2,4})
+        {
+            hybrid.coverage_subdivisions = subdivisions;
+            auto mixed = extract(split,hybrid);
+            certifySafety(split,mixed);
+            certify(split,mixed,hybrid);
+            check(mixed.coverage() >= .99 && mixed.firi_calls <= 3, "Hybrid fill failed");
+            bool anchor = false, island = false;
+            for (const auto &region : mixed.regions)
+            {
+                anchor |= contains(region.planes, Vec3::Zero());
+                island |= contains(region.planes, Vec3(1.5,.1,.1));
+            }
+            check(anchor && island, "Hybrid missed centre or disconnected layer");
+        }
+        hybrid.max_memory_ratio = .0001;
+        check(extract(split,hybrid).status == "memory_budget", "Hybrid bypassed budget");
         Options draw_limit;
         draw_limit.max_seed_draws = 1;
         auto exhausted = extract(g, draw_limit);

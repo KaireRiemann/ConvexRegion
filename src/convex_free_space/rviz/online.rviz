@@ -52,6 +52,7 @@ Visualization Manager:
     Name: Convex Region
     Namespaces:
       corridors: true
+      completed_roi: true
     Queue Size: 1
     Value: true
   - Class: rviz/MarkerArray
@@ -76,10 +77,6 @@ Visualization Manager:
     Namespaces: {}
     Queue Size: 1
     Value: true
-  - Class: rviz/Marker
-    Name: ROG visualization range
-    Enabled: true
-    Marker Topic: /rog_local/roi
   - Class: rviz/PointCloud2
     Name: Global environment
     Enabled: true

@@ -289,7 +289,8 @@ namespace firi
                      Eigen::MatrixX4d &hPoly,
                      const int iterations = 4,
                      const double epsilon = 1.0e-6,
-                     Profile *profile = nullptr)
+                     Profile *profile = nullptr,
+                     bool resumeFirstRound = false)
     {
         const Eigen::Vector4d ah(a(0), a(1), a(2), 1.0);
         const Eigen::Vector4d bh(b(0), b(1), b(2), 1.0);
@@ -309,7 +310,22 @@ namespace firi
         Eigen::MatrixX4d forwardH(M + N, 4);
         int nH = 0;
 
-        for (int loop = 0; loop < iterations; ++loop)
+        auto updateEllipsoid = [&]() {
+            const auto mvie_start = ProfileClock::now();
+            maxVolInsEllipsoid(hPoly, R, p, r, profile);
+            if (profile)
+            {
+                profile->mvie_seconds += profileElapsed(mvie_start);
+                ++profile->mvie_calls;
+            }
+        };
+        // Continue only from the original unmodified first-round planes of this seed.
+        if (resumeFirstRound)
+        {
+            if (iterations < 2 || !hPoly.rows() || !hPoly.allFinite()) return false;
+            updateEllipsoid();
+        }
+        for (int loop = resumeFirstRound ? 1 : 0; loop < iterations; ++loop)
         {
             const auto transform_start = ProfileClock::now();
             const Eigen::Matrix3d forward = r.cwiseInverse().asDiagonal() * R.transpose();
@@ -432,13 +448,7 @@ namespace firi
                 break;
             }
 
-            const auto mvie_start = ProfileClock::now();
-            maxVolInsEllipsoid(hPoly, R, p, r, profile);
-            if (profile)
-            {
-                profile->mvie_seconds += profileElapsed(mvie_start);
-                ++profile->mvie_calls;
-            }
+            updateEllipsoid();
         }
 
         return true;

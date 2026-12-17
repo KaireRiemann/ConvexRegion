@@ -36,11 +36,28 @@ namespace convex_free_space
         out << ",\"reuse_low_gain\":" << r.reuse_low_gain;
         out << ",\"reuse_repair_planes\":" << r.reuse_repair_planes;
         out << ",\"cold_fallbacks\":" << r.cold_fallbacks;
+        out << ",\"shortcut_seconds\":" << r.shortcut_seconds
+            << ",\"shortcut_passes\":" << r.shortcut_passes
+            << ",\"shortcut_removed\":" << r.shortcut_removed
+            << ",\"shortcut_bytes_freed\":" << r.shortcut_bytes_freed
+            << ",\"shortcut_bridge_skips\":" << r.shortcut_bridge_skips
+            << ",\"shortcut_refill_regions\":" << r.shortcut_refill_regions;
+        out << ",\"repair_column_hits\":" << r.repair_column_hits;
+        out << ",\"repair_voxels_skipped\":" << r.repair_voxels_skipped;
+        out << ",\"witness_column_hits\":" << r.witness_column_hits;
+        out << ",\"witness_splits\":" << r.witness_splits;
+        out << ",\"refill_evaluated\":" << r.refill_evaluated;
+        out << ",\"refill_over_budget\":" << r.refill_over_budget;
+        out << ",\"boundary_seconds\":" << r.boundary_seconds
+            << ",\"boundary_updates\":" << r.boundary_updates
+            << ",\"boundary_extra_units\":" << r.boundary_extra_units
+            << ",\"base_coverage_lower_bound\":" << r.base_coverage;
+        out << ",\"prune_unproven\":" << r.prune_unproven;
         const double leaves = r.initialization_seconds + r.sampling_seconds + r.inflation_seconds +
                               r.coverage_update_seconds + r.coverage_commit_seconds +
                               r.seed_maintenance_seconds + r.center_count_seconds +
                               r.reuse_clip_seconds + r.reuse_validation_seconds +
-                              r.reuse_ranking_seconds;
+                              r.reuse_ranking_seconds + r.shortcut_seconds + r.boundary_seconds;
         out << ",\"core_other_seconds\":" << r.seconds - leaves;
     }
 } // namespace convex_free_space

@@ -38,6 +38,11 @@ Record snapshots with
 `benchmark_marsim.py --record-snapshots --cold`, then run `benchmark_replay.py`
 against that bag to compare identical inputs and independently audit coverage.
 
+Deferred performance work: [CFS-001: obstacle-separation witness maintenance](src/convex_free_space/issues/001-obstacle-separation-witness-cost.md).
+
+The imported real_planner `forest.pcd` scene, reproducible launch commands, and
+measured extraction results are in [the forest scene report](src/convex_free_space/REAL_FOREST.md).
+
 ## Acknowledgements
 
 - [FIRI / GCOPTER](https://github.com/ZJU-FAST-Lab/GCOPTER) for the convex region inflation implementation and geometry utilities.

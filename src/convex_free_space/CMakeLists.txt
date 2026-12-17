@@ -29,6 +29,8 @@ target_include_directories(convex_firi INTERFACE include ${EIGEN3_INCLUDE_DIRS})
 # No ROS dependency: voxel geometry, sampling, inflation, and union accounting.
 add_library(convex_cover
     src/core/cover.cpp
+    src/core/boundary_certificate.cpp
+    src/core/region_shortcut.cpp
     src/core/geometry.cpp
     src/core/profile.cpp
     src/core/seed_sampler.cpp
