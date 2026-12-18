@@ -556,6 +556,39 @@ int main()
         staged.seed_strategy = "firi_staged";
         staged.seed_candidates = 4;
         staged.target_coverage = .9;
+        Options w = staged;
+        w.seed_strategy = "w_point";
+        w.adaptive_coverage = true;
+        const auto cut = extract(split, w);
+        check(cut.w_calls && !cut.firi_calls && !cut.mvie_calls && !cut.regions.empty(),
+              "Expected only W point cuts");
+        certifySafety(split, cut);
+        certify(split, cut, w);
+        check(cut.memoryRatio() <= w.max_memory_ratio, "W point exceeded the geometry budget");
+        const auto repeat = extract(split, w);
+        check(repeat.covered_volume_units == cut.covered_volume_units &&
+                  repeat.regions.size() == cut.regions.size(), "W changed on an identical snapshot");
+        Options controlled = w;
+        controlled.seed_strategy = "w_controlled";
+        controlled.region_shortcut = true;
+        controlled.target_coverage = .99;
+        for (int halo : {0, 1, 4})
+        {
+            controlled.overlap_halo = halo;
+            const auto compact = extract(split, controlled);
+            certifySafety(split, compact);
+            certify(split, compact, controlled);
+            check(compact.coverage() >= .99 && compact.w_calls && !compact.firi_calls &&
+                  !compact.mvie_calls, "W controlled failed to cover split grid");
+            const auto again = extract(split, controlled);
+            check(again.covered_volume_units == compact.covered_volume_units &&
+                  again.planes == compact.planes, "Controlled coverage changed on replay");
+        }
+        controlled.overlap_penalty = -1;
+        bool invalid = false;
+        try { extract(split, controlled); }
+        catch (const std::invalid_argument &) { invalid = true; }
+        check(invalid, "Negative overlap penalty accepted");
         auto tilted = extract(split, staged);
         certifySafety(split, tilted);
         certify(split, tilted, staged);
@@ -571,10 +604,12 @@ int main()
         }
         auto empty_grid = split;
         std::fill(empty_grid.free.begin(), empty_grid.free.end(), 1);
+        check(extract(empty_grid, w).coverage() == 1, "W lost the free window");
         auto all_free = extract(empty_grid, staged);
         check(all_free.coverage() == 1 && all_free.regions.size() == 1 && all_free.planes == 6 &&
                   !all_free.firi_calls, "Staged FIRI full-window case failed");
         std::fill(empty_grid.free.begin(), empty_grid.free.end(), 0);
+        check(extract(empty_grid, w).regions.empty(), "W crossed unknown cells");
         check(extract(empty_grid, staged).regions.empty(), "Staged FIRI crossed unknown cells");
         staged.max_memory_ratio = .0001;
         check(extract(split, staged).status == "memory_budget", "Staged FIRI bypassed budget");

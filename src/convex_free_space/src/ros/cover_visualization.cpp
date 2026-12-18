@@ -197,6 +197,17 @@ namespace convex_free_space
             mesh.color.g = 0.26;
             mesh.color.b = 0.49;
             mesh.color.a = 0.10;
+            if (options_.seed_strategy == "w_point" || options_.seed_strategy == "w_controlled")
+            {
+                // Keep overlapping cells translucent and color adjacent seeds differently.
+                constexpr double palette[][3] = {{.03,.58,.65}, {.19,.50,.91}, {.28,.72,.49},
+                                                  {.48,.42,.84}, {.05,.68,.81}};
+                const auto &color = palette[id % 5];
+                mesh.color.r = color[0];
+                mesh.color.g = color[1];
+                mesh.color.b = color[2];
+                mesh.color.a = .052;
+            }
             auto edges = mesh;
             edges.ns = "edges";
             edges.type = edges.LINE_LIST;
@@ -218,6 +229,10 @@ namespace convex_free_space
         label.color.r = label.color.g = label.color.b = 0.2;
         label.color.a = 1;
         std::ostringstream text;
+        if (options_.seed_strategy == "w_point")
+            text << "W  |  ";
+        else if (options_.seed_strategy == "w_controlled")
+            text << "W controlled  |  ";
         text << std::fixed << std::setprecision(1)
              << "Free-space coverage >= " << 100 * result.freeSpaceCoverage()
              << "% | Geometry/grid " << 100 * result.memoryRatio() << "% | "

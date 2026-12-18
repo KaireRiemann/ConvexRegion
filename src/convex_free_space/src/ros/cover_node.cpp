@@ -45,6 +45,8 @@ namespace convex_free_space
         pnh_.param("random_seed", seed, 42);
         options_.random_seed = seed;
         pnh_.param<std::string>("seed_strategy", options_.seed_strategy, "uniform_uncovered");
+        pnh_.param("overlap_penalty", options_.overlap_penalty, options_.overlap_penalty);
+        pnh_.param("overlap_halo", options_.overlap_halo, options_.overlap_halo);
         pnh_.param("seed_candidates", options_.seed_candidates, 16);
         pnh_.param("coverage_subdivisions", options_.coverage_subdivisions, 2);
         pnh_.param("prune_redundant_planes", options_.prune_redundant_planes, true);

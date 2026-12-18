@@ -1,0 +1,6 @@
+Source: https://github.com/Bziyue/GCOPTER/tree/2420a288b4509c9124c406ded70a3d8a0e298632/SweepCorridor/smooth_union/include/SmoothUnion/detail
+MIT license in LICENSE. Used only for W point-seeded hard polytope extraction.
+C++17/Noetic port: private cfs_w namespace, nonzero bit scans via GCC/Clang
+builtins. Projection.hpp contains the projection helpers from Audit.hpp and
+safeSignedDistance from Field.hpp. Omitted field, spline, serialization and
+guide generation code. Whole-grid auditing remains in convex_free_space.

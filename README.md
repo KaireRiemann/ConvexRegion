@@ -30,6 +30,35 @@ roslaunch convex_free_space marsim_online.launch target_coverage:=0.8 speed:=1.0
 
 The preparation step uses the bundled map and requires NumPy, SciPy, and PyYAML. MARSIM requires an OpenGL-capable display. Both launch files start RViz; add `rviz:=false` to disable it. `target_coverage` specifies the desired coverage of known free space.
 
+For the prepared real-forest simulation, select W point-seeded extraction with
+
+```bash
+roslaunch convex_free_space real_forest_online.launch seed_strategy:=w_point
+```
+
+The default remains `firi_staged`. W uses the SmoothUnion solid-voxel cutting
+kernel for each seed, shares the obstacle index across one snapshot and accepts
+certified axis-aligned cells. The output consists of hard convex regions.
+Check `seed_strategy`, `w_calls` and `w_seconds` on `/convex_cover/metrics`.
+The grid already includes inflated occupancy and unknown cells.
+
+For overlap-aware W extraction with the same safety and coverage checks, run
+
+```bash
+roslaunch convex_free_space real_forest_online.launch seed_strategy:=w_controlled target_coverage:=0.90 overlap_penalty:=0.08 overlap_halo:=1
+```
+
+This hybrid starts with three W point proposals, then ranks free boxes by
+certified new volume discounted for repeated coverage. It trims covered outer
+layers, retaining up to `overlap_halo` voxels on each side. For residual gains
+of at least 0.5% of free volume, a W cut at the residual seed also competes
+for selection. Smaller gaps use the box directly. `overlap_penalty` is a
+nonnegative soft cost. Setting it to zero still uses residual boxes and
+trimming. Use `w_point` for the original W algorithm. A higher penalty can
+increase the number of cells and exhaust `max_memory_ratio` (default 0.5).
+Check `status` and `coverage_lower_bound` in each snapshot before use.
+The halo alone does not guarantee connectivity or a hard overlap limit.
+
 Fixed-input performance comparisons and cross-frame region reuse are described in
 [the replay guide](src/convex_free_space/REPLAY.md); measured results and limitations
 are in [the benchmark report](src/convex_free_space/REPLAY_RESULTS.md).

@@ -3,6 +3,10 @@
   <arg name="sim_config" default="$(find convex_free_space)/config/marsim_large.yaml"/>
   <arg name="path" default="$(find convex_free_space)/../../maps/flight_path.json"/>
   <arg name="map_config" default="$(find convex_free_space)/config/rog_online_7m.yaml"/>
+  <arg name="max_memory_ratio" default="0.5"/>
+  <arg name="overlap_penalty" default="0.08"/>
+  <arg name="overlap_halo" default="1"/>
+  <arg name="seed_strategy" default="firi_staged"/>
   <arg name="rviz" default="true"/>
   <arg name="target_coverage" default="0.8"/>
   <arg name="speed" default="1.0"/>
@@ -19,6 +23,10 @@
   </node>
   <node pkg="convex_free_space" type="convex_cover_node" name="convex_cover" output="screen" required="true">
     <rosparam command="load" file="$(find convex_free_space)/config/cover_stable.yaml"/>
+    <param name="max_memory_ratio" value="$(arg max_memory_ratio)"/>
+    <param name="overlap_penalty" value="$(arg overlap_penalty)"/>
+    <param name="overlap_halo" value="$(arg overlap_halo)"/>
+    <param name="seed_strategy" value="$(arg seed_strategy)"/>
     <param name="adaptive_coverage" value="$(arg adaptive_coverage)"/>
     <param name="reuse_regions" value="$(arg reuse_regions)"/>
     <remap from="environment_grid" to="/rog_local/grid"/>

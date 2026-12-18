@@ -4,6 +4,7 @@
 #include <convex_free_space/cover.hpp>
 #include <convex_free_space/detail/box_proposals.hpp>
 #include <memory>
+#include "w_point.hpp"
 #include <convex_free_space/detail/coverage_tracker.hpp>
 #include <convex_free_space/detail/region_inflation.hpp>
 #include <convex_free_space/detail/seed_sampler.hpp>
@@ -38,6 +39,11 @@ namespace convex_free_space
         if (options.adaptive_coverage && (options.coverage_subdivisions != 2 ||
             (options.boundary_subdivisions != 4 && options.boundary_subdivisions != 8)))
             throw std::invalid_argument("Adaptive coverage requires base 2 and boundary 4 or 8");
+        const bool controlled = options.seed_strategy == "w_controlled";
+        const bool use_w = controlled || options.seed_strategy == "w_point";
+        if (controlled && (!std::isfinite(options.overlap_penalty) ||
+                           options.overlap_penalty < 0 || options.overlap_halo < 0))
+            throw std::invalid_argument("Overlap penalty and halo must be nonnegative");
         const bool staged = options.seed_strategy == "firi_staged";
         const bool hybrid = options.seed_strategy == "hybrid";
         if (!std::isfinite(options.target_coverage) || options.target_coverage <= 0 ||
@@ -48,7 +54,7 @@ namespace convex_free_space
             options.max_seed_draws < 1 || options.refill_candidates < 1 ||
             (options.coverage_subdivisions != 1 && options.coverage_subdivisions != 2 &&
              options.coverage_subdivisions != 4) ||
-            (!hybrid && !staged && options.seed_strategy != "uniform_uncovered" && options.seed_strategy != "rejection" &&
+            (!hybrid && !staged && !use_w && options.seed_strategy != "uniform_uncovered" && options.seed_strategy != "rejection" &&
              options.seed_strategy != "clearance_candidates"))
         {
             throw std::invalid_argument("Invalid extraction options");
@@ -73,9 +79,20 @@ namespace convex_free_space
         const auto columns = options.column_separation ? detail::blockerColumns(obstacles)
                                                         : detail::Columns{};
         Options sampling = options;
-        if (hybrid || staged) sampling.seed_strategy = "clearance_candidates";
+        if (hybrid || staged || use_w) sampling.seed_strategy = "clearance_candidates";
         detail::SeedSampler sampler(grid, obstacles, sampling, coverage.pending());
         std::unique_ptr<detail::BoxProposals> boxes;
+        std::unique_ptr<detail::WPoint> w;
+        // A fixed, sparse set of free centers estimates total W volume only for
+        // ranking. All gains and the stopping condition use full cube certificates.
+        std::vector<Vec3> probes;
+        if (controlled)
+        {
+            const auto &all = coverage.pending();
+            const size_t count = std::min(size_t(1024), all.size());
+            for (size_t i = 0; i < count; ++i)
+                probes.push_back(grid.center(all[(2*i+1)*all.size()/(2*count)]));
+        }
         result.initialization_seconds = detail::elapsed(start);
         result.status = result.free_voxels ? "attempt_limit" : "no_free_space";
         // Rank by approximate current free coverage per byte, so freshly generated
@@ -374,7 +391,7 @@ namespace convex_free_space
                 result.status = "region_limit";
                 break;
             }
-            const bool fill = hybrid && (result.attempts >= 3 || sampler.empty());
+            const bool fill = (hybrid || controlled) && (result.attempts >= 3 || sampler.empty());
             if (!fill && sampler.empty())
             {
                 result.status = "seed_exhausted";
@@ -386,7 +403,9 @@ namespace convex_free_space
             Region candidate;
             if (fill && !boxes)
                 boxes = std::make_unique<detail::BoxProposals>(grid, coverage);
-            const bool drawn = fill ? boxes->next(coverage, candidate, seed_voxel)
+            const bool drawn = fill ? boxes->next(coverage, candidate, seed_voxel,
+                                                  controlled ? options.overlap_halo : -1,
+                                                  controlled ? options.overlap_penalty : 0)
                                     : sampler.draw(coverage, result, seed_voxel);
             result.sampling_seconds +=
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - sampling_start)
@@ -417,23 +436,36 @@ namespace convex_free_space
             };
             size_t removed = 0;
             detail::CoverageGain gain;
+            // W may exactly recover an axis-aligned room. Only staged FIRI needs the slant gate.
             const bool require_oblique = staged && obstacles.cols() != 0;
             const bool can_refine = require_oblique && options.iterations > 1;
             Planes first_round;
+            const auto inflate = [&](int rounds, size_t &pruned) {
+                detail::ScopedTimer timer(result.inflation_seconds);
+                Planes cuts;
+                if (use_w && obstacles.cols())
+                {
+                    detail::ScopedTimer w_timer(result.w_seconds);
+                    if (!w)
+                        w = std::make_unique<detail::WPoint>(grid, obstacles);
+                    ++result.w_calls;
+                    cuts = w->cut(grid.center(seed_voxel));
+                }
+                return detail::inflateRegion(
+                    grid, obstacles, grid.center(seed_voxel), rounds,
+                    options.prune_redundant_planes, pruned, result,
+                    can_refine ? &first_round : nullptr,
+                    options.column_separation ? &columns : nullptr,
+                    use_w ? &cuts : nullptr);
+            };
             bool valid = false;
             // Keep the first useful FIRI result. Only rejected first passes pay for MVIE.
             for (int pass = 0; pass < (can_refine ? 2 : 1); ++pass)
             {
                 if (!fill)
                 {
-                    detail::ScopedTimer timer(result.inflation_seconds);
-                    const int rounds = can_refine && pass == 0 ? 1 : options.iterations;
                     removed = 0;
-                    candidate = detail::inflateRegion(
-                        grid, obstacles, grid.center(seed_voxel), rounds,
-                        options.prune_redundant_planes, removed, result,
-                        can_refine ? &first_round : nullptr,
-                        options.column_separation ? &columns : nullptr);
+                    candidate = inflate(can_refine && pass == 0 ? 1 : options.iterations, removed);
                 }
                 if (!candidate.planes.rows() || !candidate.planes.allFinite() ||
                     !contains(candidate.planes, candidate.seed) ||
@@ -450,6 +482,41 @@ namespace convex_free_space
                 ++result.rejected;
                 event(valid ? "no_gain" : "invalid_region", 0);
                 continue;
+            }
+            // At the frontier, compete against a tight obstacle-free box. For
+            // small gaps the box alone is cheap and covers whole residual cells.
+            if (controlled && fill && obstacles.cols() &&
+                gain.volume_units >= .005 * result.free_voxels * coverage.unitsPerVoxel())
+            {
+                size_t dropped = 0;
+                Region alternative = inflate(1, dropped);
+                if (alternative.planes.rows() && alternative.planes.allFinite() &&
+                    contains(alternative.planes, alternative.seed) && fits(alternative))
+                {
+                    detail::ScopedTimer timer(result.coverage_update_seconds);
+                    auto other = coverage.evaluate(alternative.planes);
+                    const double scale = coverage.unitsPerVoxel();
+                    double volume = scale;
+                    for (int d = 0; d < 3; ++d)
+                        volume *= -(candidate.planes(2*d,3) + candidate.planes(2*d+1,3)) /
+                                  grid.resolution;
+                    const double baseline = detail::overlapScore(
+                        gain.volume_units, volume, options.overlap_penalty);
+                    if (other.volume_units > baseline)
+                    {
+                        size_t hits = 0;
+                        for (const auto &p : probes)
+                            hits += contains(alternative.planes, p);
+                        const double estimate = scale * result.free_voxels * hits / probes.size();
+                        if (detail::overlapScore(other.volume_units, estimate, options.overlap_penalty) > baseline)
+                        {
+                            boxes->defer();
+                            candidate = std::move(alternative);
+                            gain = std::move(other);
+                            removed = dropped;
+                        }
+                    }
+                }
             }
             // At most one compaction. The candidate retains its exact marginal
             // gain because compaction preserves the certified union.
@@ -581,6 +648,8 @@ namespace convex_free_space
         selected.column_rounds += other.column_rounds;
         selected.column_fallbacks += other.column_fallbacks;
         selected.column_round_seconds += other.column_round_seconds;
+        selected.w_calls += other.w_calls;
+        selected.w_seconds += other.w_seconds;
         selected.firi_calls += other.firi_calls;
         selected.mvie_calls += other.mvie_calls;
         selected.prune_unproven += other.prune_unproven;

@@ -7,8 +7,9 @@ namespace convex_free_space::detail
     using Columns = std::vector<Column>;
     Columns blockerColumns(const Eigen::Matrix3Xd &obstacles);
 
-    // FIRI expansion followed by whole-voxel safety repair and optional plane pruning.
+    // Pre-separated solid voxel planes bypass FIRI and its center-to-cube offset.
     Region inflateRegion(const Grid &grid, const Eigen::Matrix3Xd &obstacles, const Vec3 &seed,
                          int iterations, bool prune_planes, size_t &removed_planes, Result &timing,
-                         Planes *first_round = nullptr, const Columns *columns = nullptr);
+                         Planes *first_round = nullptr, const Columns *columns = nullptr,
+                         const Planes *voxel_planes = nullptr);
 } // namespace convex_free_space::detail

@@ -195,7 +195,7 @@ namespace convex_free_space::detail
     // Merely rejecting blocked voxel centers would not establish collision freedom.
     Region inflateRegion(const Grid &grid, const Eigen::Matrix3Xd &obstacles, const Vec3 &seed,
                          int iterations, bool prune_planes, size_t &removed, Result &timing,
-                         Planes *first_round, const Columns *columns)
+                         Planes *first_round, const Columns *columns, const Planes *voxel_planes)
     {
         const Planes bounds = box(grid.lower, grid.upper());
         Planes raw;
@@ -204,49 +204,56 @@ namespace convex_free_space::detail
             return {bounds, seed};
         }
         auto stage_start = std::chrono::steady_clock::now();
-        firi::Profile profile;
-        ++timing.firi_calls;
-        const bool resume = first_round && iterations > 1 && first_round->rows();
-        if (resume)
-            raw.swap(*first_round);
-        bool fast=false;
-        if (!resume && columns)
+        if (voxel_planes)
         {
-            const auto start=Clock::now();
-            fast=columnFirstRound(bounds,obstacles,*columns,seed,grid.resolution,raw);
-            const double seconds=elapsed(start);
-            timing.column_round_seconds+=seconds;
-            profile.halfspace_seconds+=seconds;
-            if (fast) ++timing.column_rounds;
-            else ++timing.column_fallbacks;
+            if (!voxel_planes->rows() || !voxel_planes->allFinite())
+                return {Planes(0, 4), seed};
         }
-        const bool ok = (fast && iterations==1) ||
-            firi::firi(bounds, obstacles, seed, seed, raw, iterations, 1e-6, &profile, resume || fast);
-        if (first_round && iterations == 1 && ok && raw.allFinite())
-            *first_round = raw;
-        timing.firi_transform_seconds += profile.transform_seconds;
-        timing.firi_halfspace_seconds += profile.halfspace_seconds;
-        timing.firi_mvie_seconds += profile.mvie_seconds;
-        timing.mvie_lp_seconds += profile.mvie_lp_seconds;
-        timing.mvie_lbfgs_seconds += profile.mvie_lbfgs_seconds;
-        timing.mvie_calls += profile.mvie_calls;
-        timing.firi_seconds +=
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - stage_start).count();
+        else
+        {
+            firi::Profile profile;
+            ++timing.firi_calls;
+            const bool resume = first_round && iterations > 1 && first_round->rows();
+            if (resume)
+                raw.swap(*first_round);
+            bool fast=false;
+            if (!resume && columns)
+            {
+                const auto start=Clock::now();
+                fast=columnFirstRound(bounds,obstacles,*columns,seed,grid.resolution,raw);
+                const double seconds=elapsed(start);
+                timing.column_round_seconds+=seconds;
+                profile.halfspace_seconds+=seconds;
+                if (fast) ++timing.column_rounds;
+                else ++timing.column_fallbacks;
+            }
+            const bool ok = (fast && iterations==1) ||
+                firi::firi(bounds, obstacles, seed, seed, raw, iterations, 1e-6, &profile, resume || fast);
+            if (first_round && iterations == 1 && ok && raw.allFinite())
+                *first_round = raw;
+            timing.firi_transform_seconds += profile.transform_seconds;
+            timing.firi_halfspace_seconds += profile.halfspace_seconds;
+            timing.firi_mvie_seconds += profile.mvie_seconds;
+            timing.mvie_lp_seconds += profile.mvie_lp_seconds;
+            timing.mvie_lbfgs_seconds += profile.mvie_lbfgs_seconds;
+            timing.mvie_calls += profile.mvie_calls;
+            timing.firi_seconds +=
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - stage_start).count();
+            if (!ok || !raw.allFinite())
+                return {Planes(0, 4), seed};
+        }
+        const Planes &input = voxel_planes ? *voxel_planes : raw;
         Planes halfspaces;
         {
             ScopedTimer repair_timer(timing.safety_repair_seconds);
-            if (!ok || !raw.allFinite())
-            {
-                return {Planes(0, 4), seed};
-            }
             std::vector<Eigen::Vector4d> planes;
             for (int i = 0; i < bounds.rows(); ++i)
             {
                 planes.push_back(bounds.row(i));
             }
-            for (int i = 0; i < raw.rows(); ++i)
+            for (int i = 0; i < input.rows(); ++i)
             {
-                Eigen::Vector4d plane = raw.row(i);
+                Eigen::Vector4d plane = input.row(i);
                 const double norm = plane.head<3>().norm();
                 if (norm < 1e-12)
                 {
@@ -268,7 +275,8 @@ namespace convex_free_space::detail
                 {
                     continue;
                 }
-                plane[3] += 0.5 * grid.resolution * plane.head<3>().lpNorm<1>();
+                if (!voxel_planes)
+                    plane[3] += 0.5 * grid.resolution * plane.head<3>().lpNorm<1>();
                 // Retain the seed. Any obstacle no longer excluded is repaired below.
                 if (plane.head<3>().dot(seed) + plane[3] <= tol)
                 {

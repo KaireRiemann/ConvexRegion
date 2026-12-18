@@ -2,11 +2,18 @@
 #include <convex_free_space/detail/coverage_tracker.hpp>
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <queue>
 #include <tuple>
 
 namespace convex_free_space::detail
 {
+    // G / (1 + lambda * repeated / G). Volumes use the same subvoxel units.
+    inline double overlapScore(double gain, double volume, double penalty)
+    {
+        return gain > 0 ? gain / (1 + penalty * std::max(0., volume / gain - 1)) : 0;
+    }
+
     // All bounds are half-open integer intervals. A box may overlap previously
     // accepted geometry but may never grow across an unknown or occupied cell.
     class BoxProposals
@@ -16,8 +23,10 @@ namespace convex_free_space::detail
         {
             Index lo, hi;
             size_t seed, gain;
+            double rank{0};
             bool operator<(const Box &b) const
             {
+                if (rank != b.rank) return rank < b.rank;
                 return std::tie(gain, lo, hi) < std::tie(b.gain, b.lo, b.hi);
             }
         };
@@ -26,6 +35,47 @@ namespace convex_free_space::detail
         std::vector<size_t> prefix;
         std::vector<Box> priority;
         std::priority_queue<Box> heap;
+        Box last{};
+        // Only trim fully covered outer slabs. No new free subcube is lost.
+        void trim(Box &b, const CoverageTracker &coverage, int halo) const
+        {
+            Index lo=b.hi, hi=b.lo;
+            for (int x=b.lo[0]; x<b.hi[0]; ++x)
+                for (int y=b.lo[1]; y<b.hi[1]; ++y)
+                    for (int z=b.lo[2]; z<b.hi[2]; ++z)
+                    {
+                        const size_t i=index(x,y,z);
+                        if (coverage.covered(i)) continue;
+                        const Index p{x,y,z};
+                        for (int d=0;d<3;++d)
+                        {
+                            lo[d]=std::min(lo[d],p[d]);
+                            hi[d]=std::max(hi[d],p[d]+1);
+                        }
+                    }
+            for (int d=0;d<3;++d)
+            {
+                b.lo[d]=lo[d]-std::min(halo,lo[d]-b.lo[d]);
+                b.hi[d]=hi[d]+std::min(halo,b.hi[d]-hi[d]);
+            }
+            // Prefer an uncovered anchor near the middle of the residual.
+            double best=std::numeric_limits<double>::infinity();
+            for (int x=lo[0];x<hi[0];++x)
+                for (int y=lo[1];y<hi[1];++y)
+                    for (int z=lo[2];z<hi[2];++z)
+                    {
+                        const size_t i=index(x,y,z);
+                        if (coverage.covered(i)) continue;
+                        const Index p{x,y,z};
+                        double cost=0;
+                        for (int d=0;d<3;++d)
+                        {
+                            const double v=2.*p[d]+1-lo[d]-hi[d];
+                            cost+=v*v;
+                        }
+                        if (cost<best) {best=cost;b.seed=i;}
+                    }
+        }
 
         size_t offset(int x, int y, int z) const
         {
@@ -133,10 +183,17 @@ namespace convex_free_space::detail
             std::sort(boxes.begin(),boxes.end());
             boxes.erase(std::unique(boxes.begin(),boxes.end(),[](const Box &a,const Box &b)
                 {return a.lo==b.lo && a.hi==b.hi;}),boxes.end());
-            for (auto &b : boxes) b.gain*=coverage.unitsPerVoxel();
+            for (auto &b : boxes)
+            {
+                b.gain*=coverage.unitsPerVoxel();
+                b.rank=b.gain;
+            }
             heap=std::priority_queue<Box>(std::less<Box>(),std::move(boxes));
         }
-        bool next(const CoverageTracker &coverage, Region &out, size_t &seed)
+        // A W proposal can win without covering the whole residual box.
+        // Reinsert the original with its previous gain as an upper bound.
+        void defer() { heap.push(last); }
+        bool next(const CoverageTracker &coverage, Region &out, size_t &seed, int halo=-1, double penalty=0)
         {
             // Gains only decrease. Re-evaluate the best remaining upper bound
             // lazily instead of scoring every candidate on every iteration.
@@ -148,10 +205,20 @@ namespace convex_free_space::detail
                 if (first && coverage.covered(b.seed)) continue;
                 b.gain=remaining(b,coverage);
                 if (!b.gain) continue;
-                if (!first && !heap.empty() && b.gain<heap.top().gain)
+                // Fixed untrimmed volume makes this a monotone upper bound as
+                // coverage grows. Trimming can only improve the winning box.
+                const double volume=double(coverage.unitsPerVoxel())*(b.hi[0]-b.lo[0])*
+                                    (b.hi[1]-b.lo[1])*(b.hi[2]-b.lo[2]);
+                b.rank=overlapScore(b.gain, volume, penalty);
+                if (!first && !heap.empty() && b.rank<heap.top().rank)
                 {
                     heap.push(b);
                     continue;
+                }
+                if (halo>=0)
+                {
+                    last=b;
+                    trim(b,coverage,halo);
                 }
                 seed=b.seed;
                 out.seed=g.center(seed);

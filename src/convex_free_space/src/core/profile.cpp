@@ -7,6 +7,7 @@ namespace convex_free_space
         out << ",\"sampling_seconds\":" << r.sampling_seconds;
         out << ",\"inflation_seconds\":" << r.inflation_seconds;
         out << ",\"coverage_scan_seconds\":" << r.coverage_update_seconds;
+        out << ",\"w_calls\":" << r.w_calls << ",\"w_seconds\":" << r.w_seconds;
         out << ",\"firi_seconds\":" << r.firi_seconds;
         out << ",\"safety_repair_seconds\":" << r.safety_repair_seconds;
         out << ",\"plane_prune_seconds\":" << r.plane_prune_seconds;

@@ -70,6 +70,8 @@ namespace convex_free_space
           << grid.lower.z() << "]"
           << ",\"resolution\":" << grid.resolution << ",\"random_seed\":" << options_.random_seed
           << ",\"target_coverage\":" << options_.target_coverage
+          << ",\"overlap_penalty\":" << options_.overlap_penalty
+          << ",\"overlap_halo\":" << options_.overlap_halo
           << ",\"max_memory_ratio\":" << options_.max_memory_ratio;
         s << ",\"region_shortcut\":" << (options_.region_shortcut ? "true" : "false")
           << ",\"shortcut_preserve_double\":" << (options_.shortcut_preserve_double ? "true" : "false");

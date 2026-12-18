@@ -51,6 +51,8 @@ namespace convex_free_space
         bool column_separation{true};
         int refill_candidates{1}; // rank bounded batches only after hitting the budget
         bool region_shortcut{false};
+        double overlap_penalty{0.08}; // w_controlled: price of repeated volume relative to new gain
+        int overlap_halo{1}; // retain this many covered voxel layers around residual boxes
         bool shortcut_preserve_double{false}; // Retain double-covered subcubes.
     };
 
@@ -77,6 +79,8 @@ namespace convex_free_space
         double sampling_seconds{0};
         double inflation_seconds{0};
         double coverage_update_seconds{0};
+        size_t w_calls{0};
+        double w_seconds{0};
         double firi_seconds{0};
         double safety_repair_seconds{0};
         double plane_prune_seconds{0};
